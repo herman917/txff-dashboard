@@ -308,9 +308,9 @@ top_bar_ph.markdown(
 with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1.3])
     with qc1:
-        chk_bull = st.checkbox("轉陽", value=False)
+        chk_bull = st.checkbox("在陽", value=False)
     with qc2:
-        chk_bear = st.checkbox("轉陰", value=False)
+        chk_bear = st.checkbox("在陰", value=False)
     with qc3:
         scan_clicked = st.button("開始查詢", use_container_width=True)
 
@@ -323,8 +323,8 @@ with st.expander("🔍 太極選股", expanded=False):
         all_rows = screener_all.get("matched", [])
         filtered = []
         for r in all_rows:
-            is_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽" and r.get("日距今") == 0)
-            is_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰" and r.get("日距今") == 0)
+            is_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽")
+            is_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰")
             if chk_bull and chk_bear:
                 if not (is_bull or is_bear):
                     continue

@@ -306,11 +306,9 @@ def _status_bars_text(status: str, bars: int = None, unit: str = "") -> str:
 
 top_bar_ph = st.empty()
 top_bar_ph.markdown(
-    '<div class="tabular" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:8px;">'
-    '<span style="justify-self:start;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(245,158,11,0.18);color:#fcd34d;">--</span>'
-    '<span style="justify-self:center;display:inline-flex;align-items:center;gap:7px;padding:4px 14px;border-radius:999px;font-size:19px;font-weight:900;background:rgba(248,250,252,0.12);border:1px solid rgba(248,250,252,0.35);color:#f8fafc;">'
-    '<span style="width:11px;height:11px;border-radius:50%;background:#f8fafc;box-shadow:0 0 8px #f8fafc;"></span>觀望</span>'
-    '<span style="justify-self:end;font-size:13px;color:#cbd5e1;">資料：--</span>'
+    '<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
+    '<span style="padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(245,158,11,0.18);color:#fcd34d;">--</span>'
+    '<span style="font-size:13px;color:#cbd5e1;">資料：--</span>'
     '</div>',
     unsafe_allow_html=True,
 )
@@ -882,31 +880,11 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     status_bg = "rgba(16,185,129,0.18)" if (quote["is_market_open"] and not quote["is_cached"]) else "rgba(245,158,11,0.18)"
     status_fg = "#6ee7b7" if (quote["is_market_open"] and not quote["is_cached"]) else "#fcd34d"
 
-    wk_s = taiji_res.get("wk_sign", 0)
-    d_s = taiji_res.get("d_sign", 0)
-    if wk_s > 0 and d_s > 0:
-        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
-            "作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.26)", "#fb7185",
-            "box-shadow:0 0 12px rgba(244,63,94,0.7);", "animation:pulseGlow 1.3s infinite;"
-        )
-    elif wk_s < 0 and d_s < 0:
-        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
-            "作空", "#10b981", "#34d399", "rgba(5,150,105,0.26)", "#34d399",
-            "box-shadow:0 0 12px rgba(16,185,129,0.7);", "animation:pulseGlow 1.3s infinite;"
-        )
-    else:
-        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
-            "觀望", "#f8fafc", "#f8fafc", "rgba(248,250,252,0.12)", "rgba(248,250,252,0.35)",
-            "", ""
-        )
-
-    # 最上方狀態標籤（左）、操作提示（中：白燈觀望/紅燈閃爍作多/綠燈閃爍作空）、精簡資料時間（右）
+    # 最上方狀態標籤（左）與精簡資料時間（右）
     top_bar_ph.markdown(
-        f'<div class="tabular" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:8px;">'
-        f'<span style="justify-self:start;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:{status_bg};color:{status_fg};white-space:nowrap;">{quote["status_text"]}</span>'
-        f'<span style="justify-self:center;display:inline-flex;align-items:center;gap:7px;padding:4px 14px;border-radius:999px;font-size:19px;font-weight:900;background:{op_bg};border:2px solid {op_bd};{op_glow}color:{op_fg};white-space:nowrap;">'
-        f'<span style="width:11px;height:11px;border-radius:50%;background:{op_dot};box-shadow:0 0 8px {op_dot};{op_anim}"></span>{op_label}</span>'
-        f'<span style="justify-self:end;font-size:12.5px;color:#cbd5e1;white-space:nowrap;">資料：{_fmt_short_time(quote["market_time"])}</span>'
+        f'<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
+        f'<span style="padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:{status_bg};color:{status_fg};white-space:nowrap;">{quote["status_text"]}</span>'
+        f'<span style="font-size:12.5px;color:#cbd5e1;white-space:nowrap;">資料：{_fmt_short_time(quote["market_time"])}</span>'
         f'</div>',
         unsafe_allow_html=True,
     )

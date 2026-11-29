@@ -238,7 +238,7 @@ def _status_icon_cell(status: str, pattern: str) -> str:
     return '<span class="badge-flat" style="width:44px;padding:2px 0;font-size:12px;">盤整</span>'
 
 
-with st.expander("🔍 個股查詢 (大中型股)", expanded=False):
+with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1.4])
     with qc1:
         chk_bull = st.checkbox("轉陽", value=False)
@@ -301,18 +301,15 @@ with st.expander("🔍 個股查詢 (大中型股)", expanded=False):
         else:
             st.info("目前條件下無符合個股。")
 
-# 頂部控制列（手機自動堆疊）
-c1, c2 = st.columns([3.2, 1])
-with c1:
-    target_choice = st.radio(
-        "監控標的",
-        options=["TXFF", "TWII", "STOCK"],
-        format_func=lambda x: "台指期 (TXFF)" if x == "TXFF" else ("台股大盤 (^TWII)" if x == "TWII" else "台股個股"),
-        horizontal=True,
-        label_visibility="collapsed",
-    )
-with c2:
-    force_clicked = st.button("立即更新", use_container_width=True)
+# 頂部控制列
+target_choice = st.radio(
+    "監控標的",
+    options=["TXFF", "TWII", "STOCK"],
+    format_func=lambda x: "台指期 (TXFF)" if x == "TXFF" else ("台股大盤 (^TWII)" if x == "TWII" else "台股個股"),
+    horizontal=True,
+    label_visibility="collapsed",
+)
+force_clicked = False
 
 stock_code_input = ""
 if target_choice == "STOCK":

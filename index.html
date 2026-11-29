@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>台股陰陽轉折</title>
+  <title>台股陰陽觀測</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
@@ -74,12 +74,12 @@
           </div>
 
           <div class="flex items-baseline gap-3 tabular-nums">
-            <span id="index-price" class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-100">
+            <span id="index-price" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-100">
               --
             </span>
-            <div id="index-change-wrap" class="flex items-center gap-2 text-base sm:text-lg font-bold text-slate-400">
+            <div id="index-change-wrap" class="flex items-center gap-2 text-sm sm:text-base font-bold text-slate-400">
               <span id="index-change">--</span>
-              <span id="index-change-pct" class="text-sm sm:text-base px-2 py-0.5 rounded bg-slate-800">--</span>
+              <span id="index-change-pct" class="text-xs sm:text-sm px-2 py-0.5 rounded bg-slate-800">--</span>
             </div>
           </div>
         </div>
@@ -89,8 +89,6 @@
           <div class="space-y-1 text-xs text-slate-400 tabular-nums">
             <div>
               資料時間：<span id="market-time" class="text-slate-200 font-medium">--</span>
-              <span class="mx-1.5 text-slate-600">|</span>
-              最後更新：<span id="last-fetched" class="text-slate-200 font-medium">--</span>
             </div>
             <div class="flex items-center gap-2">
               <label for="interval-select" class="text-slate-400 whitespace-nowrap">更新週期</label>
@@ -408,7 +406,8 @@
 
       setStatusBadge(quote.is_market_open, quote.is_cached, quote.status_text);
       document.getElementById('market-time').textContent = quote.market_time || '--';
-      document.getElementById('last-fetched').textContent = quote.last_fetched_at || '--';
+      const lastFetchedEl = document.getElementById('last-fetched');
+      if (lastFetchedEl) lastFetchedEl.textContent = quote.last_fetched_at || '--';
       document.getElementById('data-source').textContent = quote.source || '--';
 
       // 2. 渲染 5 週期多空力道矩陣

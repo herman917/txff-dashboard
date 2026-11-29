@@ -14,7 +14,7 @@ from crawler import TaiexMarketService
 from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
 
 st.set_page_config(
-    page_title="台股陰陽轉折",
+    page_title="台股陰陽觀測",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -427,16 +427,16 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
               </span>
             </div>
             <div style="font-size:13.5px; color:#cbd5e1;">
-              資料：{quote['market_time'] or '--'} ｜ 更新：{quote['last_fetched_at'] or '--'} ｜ 每 {interval_sec}s
+              資料：{quote['market_time'] or '--'}
             </div>
           </div>
           <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:10px; margin-top:8px;">
-            <div style="display:flex; align-items:baseline; gap:14px;">
-              <span style="font-size:42px; font-weight:900; color:{price_color};">{_fmt(quote['price'])}</span>
-              <span style="font-size:20px; font-weight:800; color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>
+            <div style="display:flex; align-items:baseline; gap:12px;">
+              <span style="font-size:30px; font-weight:900; color:{price_color};">{_fmt(quote['price'])}</span>
+              <span style="font-size:16px; font-weight:800; color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>
             </div>
             <div style="display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:8px; font-size:14px; font-weight:700; background:{res_bg}; color:{res_fg}; border:1px solid {res_bd};">
-              <span>☯️ 太極共振：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>
+              <span>☯️ 太極：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>
             </div>
           </div>
         </div>

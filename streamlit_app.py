@@ -349,14 +349,10 @@ def _render_matrix_component(timeframes: list) -> None:
 
         ctrl_html = (
             '<div class="kline-ctrl">'
-            '<button type="button" class="kline-btn" data-act="zoom-in" title="放大（減少K棒）" aria-label="放大">'
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
-            '</button>'
-            '<button type="button" class="kline-btn" data-act="zoom-out" title="縮小（增加K棒）" aria-label="縮小">'
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
-            '</button>'
+            '<button type="button" class="kline-btn" data-act="zoom-in" title="放大（減少K棒）" aria-label="放大">+</button>'
+            '<button type="button" class="kline-btn" data-act="zoom-out" title="縮小（增加K棒）" aria-label="縮小">−</button>'
             '<button type="button" class="kline-btn" data-act="reset" title="預設（45K）" aria-label="預設">'
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
             '</button>'
             '</div>'
         )
@@ -454,9 +450,10 @@ def _render_matrix_component(timeframes: list) -> None:
   }}
   .kline-btn {{
     display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 22px; padding: 0;
+    width: 26px; height: 24px; padding: 0;
     border: none; border-radius: 4px;
-    background: transparent; color: #cbd5e1;
+    background: transparent; color: #e2e8f0;
+    font-size: 16px; font-weight: 800; line-height: 1;
     cursor: pointer; transition: background 0.15s, color 0.15s;
   }}
   .kline-btn:hover {{ background: #334155; color: #ffffff; }}

@@ -473,24 +473,40 @@ def _pattern_legend_html() -> str:
     )
 
 
+def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
+    """產生 K 線圖左上角的操作提示膠囊（作多/作空加紅綠發光外框與閃燈）"""
+    if st1 == "陽" and st2 == "陽":
+        lbl, dot, fg, bg, bd, glow, anim = (
+            f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.28)", "#fb7185",
+            "box-shadow:0 0 10px rgba(244,63,94,0.65);", "animation:pulseGlow 1.3s infinite;"
+        )
+    elif st1 == "陰" and st2 == "陰":
+        lbl, dot, fg, bg, bd, glow, anim = (
+            f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.28)", "#34d399",
+            "box-shadow:0 0 10px rgba(16,185,129,0.65);", "animation:pulseGlow 1.3s infinite;"
+        )
+    else:
+        lbl, dot, fg, bg, bd, glow, anim = (
+            f"{prefix}觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.82)", "rgba(248,250,252,0.35)",
+            "", ""
+        )
+    return (
+        f'<div style="position:absolute;top:6px;left:6px;z-index:9;pointer-events:none;'
+        f'display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;'
+        f'font-size:12px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};backdrop-filter:blur(4px);">'
+        f'<span style="width:8px;height:8px;border-radius:50%;background:{dot};box-shadow:0 0 6px {dot};{anim}"></span>'
+        f'{lbl}（{combo}）</div>'
+    )
+
+
 def _render_matrix_component(timeframes: list) -> None:
     """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
     tf_status_map = {t["timeframe"]: (t.get("streak") or {}).get("status", "盤整") for t in timeframes}
+    wk_st = tf_status_map.get("1wk", "盤整")
     d_st = tf_status_map.get("1d", "盤整")
     m30_st = tf_status_map.get("30m", "盤整")
-    if d_st == "陽" and m30_st == "陽":
-        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.28)", "rgba(244,63,94,0.65)"
-    elif d_st == "陰" and m30_st == "陰":
-        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線作空", "#10b981", "#34d399", "rgba(5,150,105,0.28)", "rgba(16,185,129,0.65)"
-    else:
-        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.82)", "rgba(248,250,252,0.35)"
-    short_badge_html = (
-        f'<div style="position:absolute;top:6px;left:6px;z-index:9;pointer-events:none;'
-        f'display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;'
-        f'font-size:12px;font-weight:800;background:{st_bg};border:1px solid {st_bd};color:{st_fg};backdrop-filter:blur(4px);">'
-        f'<span style="width:8px;height:8px;border-radius:50%;background:{st_dot};box-shadow:0 0 6px {st_dot};"></span>'
-        f'{st_lbl}（日{d_st}+30{m30_st}）</div>'
-    )
+    badge_30m_html = _in_chart_action_badge("短線", d_st, m30_st, f"日{d_st}+30{m30_st}")
+    badge_1d_html = _in_chart_action_badge("波段", wk_st, d_st, f"週{wk_st}+日{d_st}")
 
     rows_html = []
     chart_payload = {}
@@ -536,7 +552,7 @@ def _render_matrix_component(timeframes: list) -> None:
             '</div>'
         )
 
-        in_chart_badge = short_badge_html if tf_key == "30m" else ""
+        in_chart_badge = badge_30m_html if tf_key == "30m" else (badge_1d_html if tf_key == "1d" else "")
         rows_html.append(
             f'<div class="tf-row tabular">'
             f'<div class="tf-header">'
@@ -869,24 +885,27 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     wk_s = taiji_res.get("wk_sign", 0)
     d_s = taiji_res.get("d_sign", 0)
     if wk_s > 0 and d_s > 0:
-        op_label, op_dot, op_fg, op_bg, op_bd = (
-            "作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.22)", "rgba(244,63,94,0.6)"
+        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
+            "作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.26)", "#fb7185",
+            "box-shadow:0 0 12px rgba(244,63,94,0.7);", "animation:pulseGlow 1.3s infinite;"
         )
     elif wk_s < 0 and d_s < 0:
-        op_label, op_dot, op_fg, op_bg, op_bd = (
-            "作空", "#10b981", "#34d399", "rgba(5,150,105,0.22)", "rgba(16,185,129,0.6)"
+        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
+            "作空", "#10b981", "#34d399", "rgba(5,150,105,0.26)", "#34d399",
+            "box-shadow:0 0 12px rgba(16,185,129,0.7);", "animation:pulseGlow 1.3s infinite;"
         )
     else:
-        op_label, op_dot, op_fg, op_bg, op_bd = (
-            "觀望", "#f8fafc", "#f8fafc", "rgba(248,250,252,0.12)", "rgba(248,250,252,0.35)"
+        op_label, op_dot, op_fg, op_bg, op_bd, op_glow, op_anim = (
+            "觀望", "#f8fafc", "#f8fafc", "rgba(248,250,252,0.12)", "rgba(248,250,252,0.35)",
+            "", ""
         )
 
-    # 最上方狀態標籤（左）、操作提示（中：白燈觀望/紅燈作多/綠燈作空）、精簡資料時間（右）
+    # 最上方狀態標籤（左）、操作提示（中：白燈觀望/紅燈閃爍作多/綠燈閃爍作空）、精簡資料時間（右）
     top_bar_ph.markdown(
         f'<div class="tabular" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:8px;">'
         f'<span style="justify-self:start;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:{status_bg};color:{status_fg};white-space:nowrap;">{quote["status_text"]}</span>'
-        f'<span style="justify-self:center;display:inline-flex;align-items:center;gap:7px;padding:4px 14px;border-radius:999px;font-size:19px;font-weight:900;background:{op_bg};border:1px solid {op_bd};color:{op_fg};white-space:nowrap;">'
-        f'<span style="width:11px;height:11px;border-radius:50%;background:{op_dot};box-shadow:0 0 8px {op_dot};"></span>{op_label}</span>'
+        f'<span style="justify-self:center;display:inline-flex;align-items:center;gap:7px;padding:4px 14px;border-radius:999px;font-size:19px;font-weight:900;background:{op_bg};border:2px solid {op_bd};{op_glow}color:{op_fg};white-space:nowrap;">'
+        f'<span style="width:11px;height:11px;border-radius:50%;background:{op_dot};box-shadow:0 0 8px {op_dot};{op_anim}"></span>{op_label}</span>'
         f'<span style="justify-self:end;font-size:12.5px;color:#cbd5e1;white-space:nowrap;">資料：{_fmt_short_time(quote["market_time"])}</span>'
         f'</div>',
         unsafe_allow_html=True,

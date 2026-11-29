@@ -145,7 +145,7 @@ class TaiexMarketService:
         self.quotes: Dict[str, Dict[str, Any]] = {
             "TXFF": {
                 "symbol": "TXFF",
-                "name": "台股陰陽觀測",
+                "name": "台股陰陽波段觀測",
                 "price": 0.0,
                 "previous_close": 0.0,
                 "change": 0.0,
@@ -737,7 +737,7 @@ class TaiexMarketService:
                 market_ts=twii_ts,
                 is_market_open=twii_open,
                 is_cached=not twii_open,
-                status_text="盤中即時" if twii_open else "非盤中/快取狀態",
+                status_text="盤中即時" if twii_open else "非盤中",
                 source=twii_source,
                 name="台灣加權指數 (^TWII)",
             )
@@ -748,12 +748,12 @@ class TaiexMarketService:
                 txf_prev = txf_quote["previous_close"]
                 txf_ts = txf_quote["market_time"]
                 txf_source = txf_quote["source"]
-                txf_name = "台股陰陽觀測"
+                txf_name = "台股陰陽波段觀測"
                 self._apply_tick_to_candles("TXFF", txf_price, txf_ts)
             else:
                 txf_price, txf_prev, txf_ts = twii_price, twii_prev, twii_ts
                 txf_source = "Yahoo Finance (^TWII 備援基底)"
-                txf_name = "台股陰陽觀測"
+                txf_name = "台股陰陽波段觀測"
 
             self._update_quote_state(
                 target="TXFF",
@@ -762,7 +762,7 @@ class TaiexMarketService:
                 market_ts=txf_ts,
                 is_market_open=txf_open,
                 is_cached=not txf_open,
-                status_text="盤中即時" if txf_open else "非盤中/快取狀態",
+                status_text="盤中即時" if txf_open else "非盤中",
                 source=txf_source,
                 name=txf_name,
             )
@@ -847,7 +847,7 @@ class TaiexMarketService:
     async def poll_realtime_quote(self, target: Optional[str] = None, force: bool = False) -> None:
         """
         依目前選擇標的 (TXFF 或 TWII) 抓取最新即時報價並更新 7 週期 K 線。
-        非交易時段保留最後一筆有效報價並標示「非盤中/快取狀態」（force=True 時仍強制向官方 API 校對一次）。
+        非交易時段保留最後一筆有效報價並標示「非盤中」（force=True 時仍強制向官方 API 校對一次）。
         """
         active = target or self.active_target
         now = datetime.now(TAIPEI_TZ)
@@ -858,7 +858,7 @@ class TaiexMarketService:
                 async with self._lock:
                     self.quotes["TXFF"]["is_market_open"] = False
                     self.quotes["TXFF"]["is_cached"] = True
-                    self.quotes["TXFF"]["status_text"] = "非盤中/快取狀態"
+                    self.quotes["TXFF"]["status_text"] = "非盤中"
                     self.quotes["TXFF"]["last_fetched_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
                 return
 
@@ -893,15 +893,15 @@ class TaiexMarketService:
                         market_ts=fetched_ts,
                         is_market_open=market_open,
                         is_cached=not market_open,
-                        status_text="盤中即時" if market_open else "非盤中/快取狀態",
+                        status_text="盤中即時" if market_open else "非盤中",
                         source=txf_res["source"],
-                        name="台股陰陽觀測",
+                        name="台股陰陽波段觀測",
                     )
                 else:
                     self.quotes["TXFF"]["is_market_open"] = market_open
                     self.quotes["TXFF"]["is_cached"] = True
                     self.quotes["TXFF"]["status_text"] = (
-                        "快取狀態 (連線重試中)" if market_open else "非盤中/快取狀態"
+                        "快取狀態 (連線重試中)" if market_open else "非盤中"
                     )
                     self.quotes["TXFF"]["last_fetched_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
             return
@@ -915,7 +915,7 @@ class TaiexMarketService:
             async with self._lock:
                 self.quotes[active]["is_market_open"] = False
                 self.quotes[active]["is_cached"] = True
-                self.quotes[active]["status_text"] = "非盤中/快取狀態"
+                self.quotes[active]["status_text"] = "非盤中"
                 self.quotes[active]["last_fetched_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
             return
 
@@ -976,7 +976,7 @@ class TaiexMarketService:
                     market_ts=fetched_ts,
                     is_market_open=market_open,
                     is_cached=not market_open,
-                    status_text="盤中即時" if market_open else "非盤中/快取狀態",
+                    status_text="盤中即時" if market_open else "非盤中",
                     source=source,
                     name=display_name or ("台灣加權指數 (^TWII)" if not is_stock else stock_code),
                 )
@@ -984,7 +984,7 @@ class TaiexMarketService:
                 self.quotes[active]["is_market_open"] = market_open
                 self.quotes[active]["is_cached"] = True
                 self.quotes[active]["status_text"] = (
-                    "快取狀態 (連線重試中)" if market_open else "非盤中/快取狀態"
+                    "快取狀態 (連線重試中)" if market_open else "非盤中"
                 )
                 self.quotes[active]["last_fetched_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1139,7 +1139,7 @@ class TaiexMarketService:
                 market_ts=ts,
                 is_market_open=market_open,
                 is_cached=not market_open,
-                status_text="盤中即時" if market_open else "非盤中/快取狀態",
+                status_text="盤中即時" if market_open else "非盤中",
                 source=source,
                 name=name,
             )

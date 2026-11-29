@@ -16,7 +16,7 @@ from crawler import TaiexMarketService
 from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
 
 st.set_page_config(
-    page_title="台股陰陽觀測",
+    page_title="台股陰陽波段觀測",
     page_icon="📈",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -171,7 +171,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v8") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v9") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -181,7 +181,7 @@ def get_market_runtime(_version: str = "v8") -> Tuple[TaiexMarketService, asynci
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v8")
+service, _bg_loop, _loop_lock = get_market_runtime("v9")
 if not hasattr(service, "ensure_stock_loaded") or not hasattr(service, "resolve_stock_query"):
     st.cache_resource.clear()
     st.rerun()

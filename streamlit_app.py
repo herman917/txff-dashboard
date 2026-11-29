@@ -298,8 +298,8 @@ def _status_icon_cell(status: str, pattern: str) -> str:
 
 top_bar_ph = st.empty()
 top_bar_ph.markdown(
-    '<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;">'
-    '<span style="font-size:19px;font-weight:800;color:#ffffff;">台股陰陽波段觀測</span>'
+    '<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
+    '<span style="padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(245,158,11,0.18);color:#fcd34d;">--</span>'
     '<span style="font-size:13px;color:#cbd5e1;">資料：--</span>'
     '</div>',
     unsafe_allow_html=True,
@@ -827,13 +827,19 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     status_bg = "rgba(16,185,129,0.18)" if (quote["is_market_open"] and not quote["is_cached"]) else "rgba(245,158,11,0.18)"
     status_fg = "#6ee7b7" if (quote["is_market_open"] and not quote["is_cached"]) else "#fcd34d"
 
-    # 最上方標題與精簡資料時間
+    # 最上方狀態標籤（非盤中 / 盤中即時）與精簡資料時間
     top_bar_ph.markdown(
-        f'<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;">'
-        f'<span style="font-size:19px;font-weight:800;color:#ffffff;">{quote["name"]}</span>'
+        f'<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
+        f'<span style="padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:{status_bg};color:{status_fg};">{quote["status_text"]}</span>'
         f'<span style="font-size:13px;color:#cbd5e1;">資料：{_fmt_short_time(quote["market_time"])}</span>'
         f'</div>',
         unsafe_allow_html=True,
+    )
+
+    stock_title_html = (
+        f'<span style="font-size:16px;font-weight:800;color:#f8fafc;">{quote["name"]}</span>'
+        if target == "STOCK"
+        else ""
     )
 
     # 1. 報價總覽卡片
@@ -842,9 +848,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         <div class="quote-card tabular">
           <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
             <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
-              <span style="padding:3px 10px; border-radius:999px; font-size:12.5px; font-weight:700; background:{status_bg}; color:{status_fg};">
-                {quote['status_text']}
-              </span>
+              {stock_title_html}
               <span style="font-size:30px; font-weight:900; color:{price_color};">{_fmt(quote['price'])}</span>
               <span style="font-size:16px; font-weight:800; color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>
             </div>

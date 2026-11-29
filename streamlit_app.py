@@ -6,7 +6,6 @@
 import asyncio
 import json
 import threading
-from datetime import timedelta
 from typing import Dict, Tuple
 
 import streamlit as st
@@ -171,7 +170,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v9") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v10") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -181,8 +180,12 @@ def get_market_runtime(_version: str = "v9") -> Tuple[TaiexMarketService, asynci
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v9")
-if not hasattr(service, "ensure_stock_loaded") or not hasattr(service, "resolve_stock_query"):
+service, _bg_loop, _loop_lock = get_market_runtime("v10")
+if (
+    not hasattr(service, "ensure_stock_loaded")
+    or not hasattr(service, "resolve_stock_query")
+    or not hasattr(service, "scan_market_stocks")
+):
     st.cache_resource.clear()
     st.rerun()
 
@@ -192,13 +195,7 @@ def run_async(coro):
         return _bg_loop.run_until_complete(coro)
 
 # 頂部控制列（手機自動堆疊）
-INTERVAL_OPTIONS = {
-    "30 秒": 30,
-    "1 分鐘": 60,
-    "15 分鐘": 900,
-}
-
-c1, c2, c3 = st.columns([2.2, 1.3, 1])
+c1, c2 = st.columns([3.2, 1])
 with c1:
     target_choice = st.radio(
         "監控標的",
@@ -208,13 +205,6 @@ with c1:
         label_visibility="collapsed",
     )
 with c2:
-    interval_label = st.selectbox(
-        "更新週期",
-        options=list(INTERVAL_OPTIONS.keys()),
-        index=0,  # 預設 30 秒
-        label_visibility="collapsed",
-    )
-with c3:
     force_clicked = st.button("立即更新", use_container_width=True)
 
 stock_code_input = ""
@@ -239,8 +229,6 @@ if target_choice == "STOCK":
     with sc2:
         if st.button("查詢個股", use_container_width=True):
             force_clicked = True
-
-interval_sec = INTERVAL_OPTIONS[interval_label]
 
 
 def _fmt(val) -> str:
@@ -641,7 +629,6 @@ def _render_matrix_component(timeframes: list) -> None:
     components.html(html_doc, height=comp_height, scrolling=False)
 
 
-@st.fragment(run_every=timedelta(seconds=interval_sec))
 def render_live_board(target: str, stock_code: str, force: bool) -> None:
     if target == "STOCK" and not stock_code.strip():
         st.info("請輸入台股代號或股名（例如：2330、台積電、定穎）並按 Enter 或點擊「查詢個股」。")
@@ -730,6 +717,47 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
 
 render_live_board(target_choice, stock_code_input, force_clicked)
+
+st.markdown("---")
+st.markdown("#### 🔍 上市(櫃)個股查詢（ETF 0050 / 0051 成分股）")
+fc1, fc2, fc3, fc4 = st.columns(4)
+with fc1:
+    chk_wk_bull = st.checkbox("周轉陽", value=False)
+with fc2:
+    chk_d_bull = st.checkbox("日轉陽", value=False)
+with fc3:
+    chk_wk_bear = st.checkbox("周轉陰", value=False)
+with fc4:
+    chk_d_bear = st.checkbox("日轉陰", value=False)
+
+vc1, vc2 = st.columns([2.5, 1])
+with vc1:
+    min_lots = st.number_input("每日成交張數 >=", min_value=0, value=1000, step=500)
+with vc2:
+    st.markdown('<div style="height:28px;"></div>', unsafe_allow_html=True)
+    scan_clicked = st.button("開始查詢", use_container_width=True)
+
+if scan_clicked:
+    with st.spinner("正在掃描上市(櫃)個股週 / 日 K 線..."):
+        st.session_state["screener_result"] = run_async(
+            service.scan_market_stocks(
+                min_lots=int(min_lots),
+                wk_bull=chk_wk_bull,
+                d_bull=chk_d_bull,
+                wk_bear=chk_wk_bear,
+                d_bear=chk_d_bear,
+            )
+        )
+
+screener_res = st.session_state.get("screener_result")
+if screener_res is not None:
+    matched_rows = screener_res.get("matched", [])
+    total_cand = screener_res.get("total_candidates", 0)
+    st.caption(f"符合條件：{len(matched_rows)} 檔（共掃描 {total_cand} 檔 0050 / 0051 成交張數 >= {int(min_lots):,} 張之個股）")
+    if matched_rows:
+        st.dataframe(matched_rows, use_container_width=True, hide_index=True)
+    else:
+        st.info("目前條件下無符合個股。")
 
 @st.cache_resource
 def _online_sessions():

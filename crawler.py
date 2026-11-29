@@ -177,6 +177,11 @@ class TaiexMarketService:
         self._client_loop: Optional[asyncio.AbstractEventLoop] = None
         self._stock_directory: List[Tuple[str, str]] = []
         self._directory_loaded_at: Optional[datetime] = None
+        self._market_snapshot: List[Dict[str, Any]] = []
+        self._market_snapshot_at: Optional[datetime] = None
+        self._etf_constituents: set = set()
+        self._etf_constituents_at: Optional[datetime] = None
+        self._screener_1d_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         current_loop = asyncio.get_running_loop()
@@ -1154,6 +1159,259 @@ class TaiexMarketService:
         elif target in ("TXFF", "TWII"):
             self.active_target = target
             await self.poll_realtime_quote(target, force=True)
+
+    async def _ensure_market_daily_snapshot(self) -> List[Dict[str, Any]]:
+        """載入全市場上市(TWSE)與上櫃(TPEX)個股當日收盤與成交張數，快取 5 分鐘"""
+        now = datetime.now(TAIPEI_TZ)
+        if (
+            self._market_snapshot
+            and self._market_snapshot_at
+            and (now - self._market_snapshot_at) < timedelta(minutes=5)
+        ):
+            return self._market_snapshot
+
+        rows: List[Dict[str, Any]] = []
+        seen = set()
+
+        def _to_float(v: Any) -> Optional[float]:
+            try:
+                s = str(v).replace(",", "").strip()
+                if not s or s in ("--", "---", "N/A"):
+                    return None
+                return float(s)
+            except Exception:
+                return None
+
+        def _to_lots(v: Any) -> int:
+            try:
+                s = str(v).replace(",", "").strip()
+                return int(float(s)) // 1000 if s else 0
+            except Exception:
+                return 0
+
+        try:
+            async with httpx.AsyncClient(timeout=15.0, verify=False, headers=self._random_headers()) as cli:
+                r_twse, r_tpex = await asyncio.gather(
+                    cli.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"),
+                    cli.get("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes"),
+                    return_exceptions=True,
+                )
+                if isinstance(r_twse, httpx.Response) and r_twse.status_code == 200:
+                    for item in r_twse.json():
+                        c = str(item.get("Code", "")).strip().upper()
+                        n = str(item.get("Name", "")).strip()
+                        if not c or not n or c in seen or not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                            continue
+                        seen.add(c)
+                        rows.append({
+                            "code": c,
+                            "name": n,
+                            "market": "上市",
+                            "suffix": ".TW",
+                            "lots": _to_lots(item.get("TradeVolume")),
+                            "close": _to_float(item.get("ClosingPrice")),
+                            "change": _to_float(item.get("Change")),
+                        })
+                if isinstance(r_tpex, httpx.Response) and r_tpex.status_code == 200:
+                    for item in r_tpex.json():
+                        c = str(item.get("SecuritiesCompanyCode", "")).strip().upper()
+                        n = str(item.get("CompanyName", "")).strip()
+                        if not c or not n or c in seen or not re.fullmatch(r"\d{4,6}[A-Z]?", c):
+                            continue
+                        seen.add(c)
+                        rows.append({
+                            "code": c,
+                            "name": n,
+                            "market": "上櫃",
+                            "suffix": ".TWO",
+                            "lots": _to_lots(item.get("TradingShares")),
+                            "close": _to_float(item.get("Close")),
+                            "change": _to_float(item.get("Change")),
+                        })
+        except Exception as exc:
+            logger.warning("載入全市場日行情失敗: %s", exc)
+
+        if rows:
+            self._market_snapshot = rows
+            self._market_snapshot_at = now
+        return self._market_snapshot
+
+    async def _ensure_etf_0050_0051_codes(self) -> set:
+        """載入 ETF 0050 與 0051 成分股代號清單（約 150 檔），快取 24 小時"""
+        now = datetime.now(TAIPEI_TZ)
+        if (
+            self._etf_constituents
+            and self._etf_constituents_at
+            and (now - self._etf_constituents_at) < timedelta(hours=24)
+        ):
+            return self._etf_constituents
+
+        codes: set = set()
+        try:
+            async with httpx.AsyncClient(timeout=10.0, verify=False, headers=self._random_headers()) as cli:
+                resps = await asyncio.gather(
+                    cli.get("https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid=0050.TW"),
+                    cli.get("https://www.moneydj.com/ETF/X/Basic/Basic0007B.xdjhtm?etfid=0051.TW"),
+                    return_exceptions=True,
+                )
+                for resp in resps:
+                    if isinstance(resp, httpx.Response) and resp.status_code == 200:
+                        for c in re.findall(r"etfid=(\d{4,6}[A-Z]?)\.TW(?:&amp;|&)back=", resp.text):
+                            if c not in ("0050", "0051"):
+                                codes.add(c)
+        except Exception as exc:
+            logger.warning("載入 0050/0051 成分股失敗: %s", exc)
+
+        if codes:
+            self._etf_constituents = codes
+            self._etf_constituents_at = now
+        return self._etf_constituents
+
+    async def scan_market_stocks(
+        self,
+        min_lots: int = 1000,
+        wk_bull: bool = False,
+        d_bull: bool = False,
+        wk_bear: bool = False,
+        d_bear: bool = False,
+    ) -> Dict[str, Any]:
+        """依成交張數與週/日陰陽狀態篩選 ETF 0050 / 0051 成分股"""
+        from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
+
+        etf_codes, snapshot = await asyncio.gather(
+            self._ensure_etf_0050_0051_codes(),
+            self._ensure_market_daily_snapshot(),
+        )
+        candidates = [
+            r for r in snapshot
+            if (not etf_codes or r["code"] in etf_codes) and r["lots"] >= max(0, int(min_lots))
+        ]
+        now = datetime.now(TAIPEI_TZ)
+
+        need_refresh = any(
+            (r["code"] not in self._screener_1d_cache)
+            or (now - self._screener_1d_cache[r["code"]][0]) >= timedelta(minutes=15)
+            for r in candidates
+        )
+
+        if need_refresh and candidates:
+            target_codes = {r["code"] for r in candidates}
+            weekdays = [
+                now - timedelta(days=i)
+                for i in range(145)
+                if (now - timedelta(days=i)).weekday() < 5
+            ]
+            by_code: Dict[str, Dict[int, Dict[str, Any]]] = {c: {} for c in target_codes}
+            sem = asyncio.Semaphore(10)
+
+            def _p_float(s: Any) -> Optional[float]:
+                try:
+                    t = str(s).replace(",", "").strip()
+                    if not t or t in ("--", "---", "N/A"):
+                        return None
+                    return float(t)
+                except Exception:
+                    return None
+
+            async def _fetch_day(cli: httpx.AsyncClient, dt: datetime) -> None:
+                d_str = dt.strftime("%Y%m%d")
+                ts_day = int(datetime(dt.year, dt.month, dt.day, 13, 30, tzinfo=TAIPEI_TZ).timestamp())
+                async with sem:
+                    try:
+                        resp = await cli.get(
+                            "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
+                            params={"date": d_str, "type": "ALLBUT0999", "response": "json"},
+                        )
+                        if resp.status_code != 200:
+                            return
+                        data = resp.json()
+                        if data.get("stat") != "OK":
+                            return
+                        for tbl in data.get("tables", []):
+                            rows = tbl.get("data")
+                            if not rows or len(rows) < 500:
+                                continue
+                            for row in rows:
+                                code = str(row[0]).strip().upper()
+                                if code not in target_codes or len(row) < 9:
+                                    continue
+                                o = _p_float(row[5])
+                                h = _p_float(row[6])
+                                l = _p_float(row[7])
+                                c = _p_float(row[8])
+                                if o and h and l and c:
+                                    by_code[code][ts_day] = {
+                                        "timestamp": ts_day,
+                                        "open": o,
+                                        "high": h,
+                                        "low": l,
+                                        "close": c,
+                                    }
+                    except Exception:
+                        pass
+
+            async with httpx.AsyncClient(timeout=15.0, verify=False, headers=self._random_headers()) as cli:
+                await asyncio.gather(*(_fetch_day(cli, d) for d in weekdays), return_exceptions=True)
+
+            for code, ts_map in by_code.items():
+                if ts_map:
+                    candles = [ts_map[k] for k in sorted(ts_map.keys())]
+                    self._screener_1d_cache[code] = (now, candles)
+
+        matched: List[Dict[str, Any]] = []
+        for r in candidates:
+            cached = self._screener_1d_cache.get(r["code"])
+            if not cached or len(cached[1]) < 20:
+                continue
+            c_1d = cached[1]
+            c_1wk = self._resample_candles(c_1d, "1wk")
+            if not c_1wk:
+                continue
+
+            cur_price = r["close"] if r["close"] is not None else c_1d[-1]["close"]
+            tfs = evaluate_all_timeframes({"1d": c_1d, "1wk": c_1wk}, cur_price)
+            tf_map = {t["timeframe"]: t for t in tfs}
+            d_tf = tf_map.get("1d", {})
+            wk_tf = tf_map.get("1wk", {})
+            d_status = (d_tf.get("streak") or {}).get("status", "盤整")
+            wk_status = (wk_tf.get("streak") or {}).get("status", "盤整")
+
+            if wk_bull and wk_status != "陽":
+                continue
+            if d_bull and d_status != "陽":
+                continue
+            if wk_bear and wk_status != "陰":
+                continue
+            if d_bear and d_status != "陰":
+                continue
+
+            def _rev_desc(tf_obj: Dict[str, Any]) -> str:
+                markers = tf_obj.get("chart_markers") or []
+                act = next((m for m in reversed(markers) if not m.get("invalidated")), None)
+                rev = tf_obj.get("reversal") or {}
+                pat = (act or {}).get("pattern") or rev.get("pattern") or ""
+                bars = rev.get("bars_ago")
+                if pat and bars is not None:
+                    return f"{pat} ({bars}T前)"
+                return pat
+
+            res_info = evaluate_taiji_resonance(tfs)
+            matched.append({
+                "代號": r["code"],
+                "名稱": r["name"],
+                "市場": r["market"],
+                "收盤價": round(cur_price, 2),
+                "漲跌": round(r["change"], 2) if r["change"] is not None else None,
+                "成交張數": r["lots"],
+                "週狀態": wk_status,
+                "週型態": _rev_desc(wk_tf),
+                "日狀態": d_status,
+                "日型態": _rev_desc(d_tf),
+                "太極": res_info.get("action", ""),
+            })
+
+        matched.sort(key=lambda x: x["成交張數"], reverse=True)
+        return {"total_candidates": len(candidates), "matched": matched}
 
     async def get_snapshot(self) -> Dict[str, Any]:
         """取得目前選擇標的之報價與 7 個時框 K 線快照"""

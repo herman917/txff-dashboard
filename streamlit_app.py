@@ -170,7 +170,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v10") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v11") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -180,7 +180,7 @@ def get_market_runtime(_version: str = "v10") -> Tuple[TaiexMarketService, async
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v10")
+service, _bg_loop, _loop_lock = get_market_runtime("v11")
 if (
     not hasattr(service, "ensure_stock_loaded")
     or not hasattr(service, "resolve_stock_query")
@@ -193,6 +193,113 @@ if (
 def run_async(coro):
     with _loop_lock:
         return _bg_loop.run_until_complete(coro)
+
+
+def _fmt(val) -> str:
+    if val is None:
+        return "--"
+    return f"{val:,.2f}"
+
+
+def _pattern_svg(pattern: str) -> str:
+    """回傳對應太極陰陽 / 反轉型態的迷你 K 線與波浪 SVG 圖示 (32x22)"""
+    svgs = {
+        "鎚子": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#fb7185" stroke-width="1.8"/><rect x="10" y="2" width="8" height="5" rx="1" fill="#f43f5e"/></svg>',
+        "多頭吞噬": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="6" width="6" height="7" rx="1" fill="#10b981"/><line x1="19" y1="1" x2="19" y2="19" stroke="#fb7185" stroke-width="1.5"/><rect x="15" y="2" width="8" height="16" rx="1" fill="#f43f5e"/></svg>',
+        "多頭貫穿": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="3" width="6" height="12" rx="1" fill="#10b981"/><line x1="2" y1="9" x2="26" y2="9" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/><rect x="16" y="6" width="7" height="12" rx="1" fill="#f43f5e"/></svg>',
+        "多頭島型反轉": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="2" y="2" width="5" height="6" rx="1" fill="#10b981"/><rect x="11.5" y="13" width="5" height="5" rx="1" fill="#fbbf24"/><rect x="21" y="2" width="5" height="7" rx="1" fill="#f43f5e"/><line x1="1" y1="10.5" x2="27" y2="10.5" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/></svg>',
+        "破底翻": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="12" x2="26" y2="12" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><path d="M3,8 Q10,19 16,13 T25,4" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/><polyline points="21,4 25,4 25,8" fill="none" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        "流星": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#34d399" stroke-width="1.8"/><rect x="10" y="13" width="8" height="5" rx="1" fill="#10b981"/></svg>',
+        "吊人": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#34d399" stroke-width="1.8"/><rect x="10" y="2" width="8" height="5" rx="1" fill="#10b981"/></svg>',
+        "空頭吞噬": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="6" width="6" height="7" rx="1" fill="#f43f5e"/><line x1="19" y1="1" x2="19" y2="19" stroke="#34d399" stroke-width="1.5"/><rect x="15" y="2" width="8" height="16" rx="1" fill="#10b981"/></svg>',
+        "烏雲罩日": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="5" width="6" height="12" rx="1" fill="#f43f5e"/><line x1="2" y1="11" x2="26" y2="11" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/><rect x="16" y="2" width="7" height="12" rx="1" fill="#10b981"/></svg>',
+        "空頭島型反轉": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="2" y="12" width="5" height="6" rx="1" fill="#f43f5e"/><rect x="11.5" y="2" width="5" height="5" rx="1" fill="#fbbf24"/><rect x="21" y="11" width="5" height="7" rx="1" fill="#10b981"/><line x1="1" y1="9.5" x2="27" y2="9.5" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/></svg>',
+        "假突破翻黑": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="8" x2="26" y2="8" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><path d="M3,12 Q10,1 16,7 T25,16" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round"/><polyline points="21,16 25,16 25,12" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round"/></svg>',
+        "連2陽K": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="6" y="9" width="6" height="8" rx="1" fill="#f43f5e"/><rect x="16" y="4" width="6" height="10" rx="1" fill="#f43f5e"/></svg>',
+        "連2陰K": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="6" y="4" width="6" height="8" rx="1" fill="#10b981"/><rect x="16" y="7" width="6" height="10" rx="1" fill="#10b981"/></svg>',
+        "突破轉陰高點": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="10" x2="26" y2="10" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><rect x="6" y="10" width="5" height="7" rx="1" fill="#10b981"/><rect x="16" y="3" width="6" height="11" rx="1" fill="#f43f5e"/></svg>',
+        "跌破轉陽低點": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="10" x2="26" y2="10" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><rect x="6" y="3" width="5" height="7" rx="1" fill="#f43f5e"/><rect x="16" y="6" width="6" height="11" rx="1" fill="#10b981"/></svg>',
+    }
+    return svgs.get(pattern, "")
+
+
+def _status_icon_cell(status: str, pattern: str) -> str:
+    """回傳表格儲存格用的陰陽狀態圖示 HTML"""
+    if status == "陽":
+        badge = '<span class="badge-bull" style="width:40px;padding:2px 0;font-size:12px;">陽</span>'
+        svg = _pattern_svg(pattern) if pattern else ""
+        icon = f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 7px;"><span class="dot-red"></span>{svg}</span>' if svg else ""
+        return f'<div style="display:inline-flex;align-items:center;gap:6px;">{badge}{icon}</div>'
+    if status == "陰":
+        badge = '<span class="badge-bear" style="width:40px;padding:2px 0;font-size:12px;">陰</span>'
+        svg = _pattern_svg(pattern) if pattern else ""
+        icon = f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 7px;"><span class="dot-green"></span>{svg}</span>' if svg else ""
+        return f'<div style="display:inline-flex;align-items:center;gap:6px;">{badge}{icon}</div>'
+    return '<span class="badge-flat" style="width:44px;padding:2px 0;font-size:12px;">盤整</span>'
+
+
+with st.expander("🔍 個股查詢 (大中型股)", expanded=False):
+    qc1, qc2, qc3 = st.columns([1, 1, 1.4])
+    with qc1:
+        chk_bull = st.checkbox("轉陽", value=False)
+    with qc2:
+        chk_bear = st.checkbox("轉陰", value=False)
+    with qc3:
+        scan_clicked = st.button("開始查詢", use_container_width=True)
+
+    if scan_clicked:
+        with st.spinner("正在掃描大中型股（0050 / 0051 成分股）週 / 日 K 線..."):
+            st.session_state["screener_all"] = run_async(service.scan_market_stocks(min_lots=0))
+
+    screener_all = st.session_state.get("screener_all")
+    if screener_all is not None:
+        all_rows = screener_all.get("matched", [])
+        filtered = []
+        for r in all_rows:
+            is_bull = r["週狀態"] == "陽" and r["日狀態"] == "陽"
+            is_bear = r["週狀態"] == "陰" and r["日狀態"] == "陰"
+            if chk_bull and chk_bear:
+                if not (is_bull or is_bear):
+                    continue
+            elif chk_bull:
+                if not is_bull:
+                    continue
+            elif chk_bear:
+                if not is_bear:
+                    continue
+            filtered.append(r)
+
+        st.caption(f"符合條件：{len(filtered)} 檔（共 {len(all_rows)} 檔大中型股）")
+        if filtered:
+            trs = []
+            for r in filtered:
+                chg = r.get("漲跌")
+                p_col = "#fb7185" if (chg is not None and chg > 0) else ("#34d399" if (chg is not None and chg < 0) else "#e2e8f0")
+                wk_html = _status_icon_cell(r["週狀態"], r.get("週型態名", ""))
+                d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""))
+                trs.append(
+                    f'<tr style="border-top:1px solid #1e293b;">'
+                    f'<td style="padding:8px 10px;font-weight:700;color:#f8fafc;white-space:nowrap;">{r["代號"]} {r["名稱"]}</td>'
+                    f'<td style="padding:8px 10px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
+                    f'<td style="padding:8px 10px;text-align:center;">{wk_html}</td>'
+                    f'<td style="padding:8px 10px;text-align:center;">{d_html}</td>'
+                    f'</tr>'
+                )
+            table_html = (
+                '<div style="max-height:380px;overflow-y:auto;border:1px solid #1e293b;border-radius:10px;background:#0f172a;">'
+                '<table class="tabular" style="width:100%;border-collapse:collapse;font-size:13px;">'
+                '<thead><tr style="background:#020617;color:#94a3b8;font-size:12px;">'
+                '<th style="padding:8px 10px;text-align:left;">代號 / 名稱</th>'
+                '<th style="padding:8px 10px;text-align:right;">收盤價</th>'
+                '<th style="padding:8px 10px;text-align:center;">週狀態</th>'
+                '<th style="padding:8px 10px;text-align:center;">日狀態</th>'
+                '</tr></thead>'
+                f'<tbody>{"".join(trs)}</tbody>'
+                '</table></div>'
+            )
+            st.markdown(table_html, unsafe_allow_html=True)
+        else:
+            st.info("目前條件下無符合個股。")
 
 # 頂部控制列（手機自動堆疊）
 c1, c2 = st.columns([3.2, 1])
@@ -229,34 +336,6 @@ if target_choice == "STOCK":
     with sc2:
         if st.button("查詢個股", use_container_width=True):
             force_clicked = True
-
-
-def _fmt(val) -> str:
-    if val is None:
-        return "--"
-    return f"{val:,.2f}"
-
-
-def _pattern_svg(pattern: str) -> str:
-    """回傳對應太極陰陽 / 反轉型態的迷你 K 線與波浪 SVG 圖示 (32x22)"""
-    svgs = {
-        "鎚子": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#fb7185" stroke-width="1.8"/><rect x="10" y="2" width="8" height="5" rx="1" fill="#f43f5e"/></svg>',
-        "多頭吞噬": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="6" width="6" height="7" rx="1" fill="#10b981"/><line x1="19" y1="1" x2="19" y2="19" stroke="#fb7185" stroke-width="1.5"/><rect x="15" y="2" width="8" height="16" rx="1" fill="#f43f5e"/></svg>',
-        "多頭貫穿": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="3" width="6" height="12" rx="1" fill="#10b981"/><line x1="2" y1="9" x2="26" y2="9" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/><rect x="16" y="6" width="7" height="12" rx="1" fill="#f43f5e"/></svg>',
-        "多頭島型反轉": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="2" y="2" width="5" height="6" rx="1" fill="#10b981"/><rect x="11.5" y="13" width="5" height="5" rx="1" fill="#fbbf24"/><rect x="21" y="2" width="5" height="7" rx="1" fill="#f43f5e"/><line x1="1" y1="10.5" x2="27" y2="10.5" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/></svg>',
-        "破底翻": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="12" x2="26" y2="12" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><path d="M3,8 Q10,19 16,13 T25,4" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round"/><polyline points="21,4 25,4 25,8" fill="none" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round"/></svg>',
-        "流星": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#34d399" stroke-width="1.8"/><rect x="10" y="13" width="8" height="5" rx="1" fill="#10b981"/></svg>',
-        "吊人": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="14" y1="2" x2="14" y2="18" stroke="#34d399" stroke-width="1.8"/><rect x="10" y="2" width="8" height="5" rx="1" fill="#10b981"/></svg>',
-        "空頭吞噬": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="6" width="6" height="7" rx="1" fill="#f43f5e"/><line x1="19" y1="1" x2="19" y2="19" stroke="#34d399" stroke-width="1.5"/><rect x="15" y="2" width="8" height="16" rx="1" fill="#10b981"/></svg>',
-        "烏雲罩日": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="5" y="5" width="6" height="12" rx="1" fill="#f43f5e"/><line x1="2" y1="11" x2="26" y2="11" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/><rect x="16" y="2" width="7" height="12" rx="1" fill="#10b981"/></svg>',
-        "空頭島型反轉": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="2" y="12" width="5" height="6" rx="1" fill="#f43f5e"/><rect x="11.5" y="2" width="5" height="5" rx="1" fill="#fbbf24"/><rect x="21" y="11" width="5" height="7" rx="1" fill="#10b981"/><line x1="1" y1="9.5" x2="27" y2="9.5" stroke="#fbbf24" stroke-width="1" stroke-dasharray="2,2"/></svg>',
-        "假突破翻黑": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="8" x2="26" y2="8" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><path d="M3,12 Q10,1 16,7 T25,16" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round"/><polyline points="21,16 25,16 25,12" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round"/></svg>',
-        "連2陽K": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="6" y="9" width="6" height="8" rx="1" fill="#f43f5e"/><rect x="16" y="4" width="6" height="10" rx="1" fill="#f43f5e"/></svg>',
-        "連2陰K": '<svg width="32" height="22" viewBox="0 0 28 20"><rect x="6" y="4" width="6" height="8" rx="1" fill="#10b981"/><rect x="16" y="7" width="6" height="10" rx="1" fill="#10b981"/></svg>',
-        "突破轉陰高點": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="10" x2="26" y2="10" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><rect x="6" y="10" width="5" height="7" rx="1" fill="#10b981"/><rect x="16" y="3" width="6" height="11" rx="1" fill="#f43f5e"/></svg>',
-        "跌破轉陽低點": '<svg width="32" height="22" viewBox="0 0 28 20"><line x1="2" y1="10" x2="26" y2="10" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2,2"/><rect x="6" y="3" width="5" height="7" rx="1" fill="#f43f5e"/><rect x="16" y="6" width="6" height="11" rx="1" fill="#10b981"/></svg>',
-    }
-    return svgs.get(pattern, "")
 
 
 def _pattern_legend_html() -> str:
@@ -717,47 +796,6 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
 
 render_live_board(target_choice, stock_code_input, force_clicked)
-
-st.markdown("---")
-st.markdown("#### 🔍 上市(櫃)個股查詢（ETF 0050 / 0051 成分股）")
-fc1, fc2, fc3, fc4 = st.columns(4)
-with fc1:
-    chk_wk_bull = st.checkbox("周轉陽", value=False)
-with fc2:
-    chk_d_bull = st.checkbox("日轉陽", value=False)
-with fc3:
-    chk_wk_bear = st.checkbox("周轉陰", value=False)
-with fc4:
-    chk_d_bear = st.checkbox("日轉陰", value=False)
-
-vc1, vc2 = st.columns([2.5, 1])
-with vc1:
-    min_lots = st.number_input("每日成交張數 >=", min_value=0, value=1000, step=500)
-with vc2:
-    st.markdown('<div style="height:28px;"></div>', unsafe_allow_html=True)
-    scan_clicked = st.button("開始查詢", use_container_width=True)
-
-if scan_clicked:
-    with st.spinner("正在掃描上市(櫃)個股週 / 日 K 線..."):
-        st.session_state["screener_result"] = run_async(
-            service.scan_market_stocks(
-                min_lots=int(min_lots),
-                wk_bull=chk_wk_bull,
-                d_bull=chk_d_bull,
-                wk_bear=chk_wk_bear,
-                d_bear=chk_d_bear,
-            )
-        )
-
-screener_res = st.session_state.get("screener_result")
-if screener_res is not None:
-    matched_rows = screener_res.get("matched", [])
-    total_cand = screener_res.get("total_candidates", 0)
-    st.caption(f"符合條件：{len(matched_rows)} 檔（共掃描 {total_cand} 檔 0050 / 0051 成交張數 >= {int(min_lots):,} 張之個股）")
-    if matched_rows:
-        st.dataframe(matched_rows, use_container_width=True, hide_index=True)
-    else:
-        st.info("目前條件下無符合個股。")
 
 @st.cache_resource
 def _online_sessions():

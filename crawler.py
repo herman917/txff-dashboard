@@ -1269,7 +1269,7 @@ class TaiexMarketService:
 
     async def scan_market_stocks(
         self,
-        min_lots: int = 1000,
+        min_lots: int = 0,
         wk_bull: bool = False,
         d_bull: bool = False,
         wk_bear: bool = False,
@@ -1385,16 +1385,16 @@ class TaiexMarketService:
             if d_bear and d_status != "陰":
                 continue
 
-            def _rev_desc(tf_obj: Dict[str, Any]) -> str:
+            def _rev_pat(tf_obj: Dict[str, Any]) -> Tuple[str, Optional[int]]:
                 markers = tf_obj.get("chart_markers") or []
                 act = next((m for m in reversed(markers) if not m.get("invalidated")), None)
                 rev = tf_obj.get("reversal") or {}
                 pat = (act or {}).get("pattern") or rev.get("pattern") or ""
                 bars = rev.get("bars_ago")
-                if pat and bars is not None:
-                    return f"{pat} ({bars}T前)"
-                return pat
+                return pat, bars
 
+            wk_pat, wk_bars = _rev_pat(wk_tf)
+            d_pat, d_bars = _rev_pat(d_tf)
             res_info = evaluate_taiji_resonance(tfs)
             matched.append({
                 "代號": r["code"],
@@ -1404,9 +1404,11 @@ class TaiexMarketService:
                 "漲跌": round(r["change"], 2) if r["change"] is not None else None,
                 "成交張數": r["lots"],
                 "週狀態": wk_status,
-                "週型態": _rev_desc(wk_tf),
+                "週型態名": wk_pat,
+                "週型態": f"{wk_pat} ({wk_bars}T前)" if (wk_pat and wk_bars is not None) else wk_pat,
                 "日狀態": d_status,
-                "日型態": _rev_desc(d_tf),
+                "日型態名": d_pat,
+                "日型態": f"{d_pat} ({d_bars}T前)" if (d_pat and d_bars is not None) else d_pat,
                 "太極": res_info.get("action", ""),
             })
 

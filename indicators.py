@@ -250,13 +250,14 @@ def _run_wave_state_machine(
             next_bull_low = c["low"]
             pattern = "突破轉陰高點"
 
-        if consec_bull >= 2:
+        # 防止「跳空大跌收紅(假陽)」或「跳空大漲收黑(假陰)」誤判為連2陽/連2陰轉折
+        if consec_bull >= 2 and (idx == 0 or c["close"] >= candles[idx - 1]["close"]):
             next_wave = 1
             next_bull_low = min(candles[idx - 1]["low"], c["low"]) if idx >= 1 else c["low"]
             next_bear_high = None
             if prev_wave != 1:
                 pattern = "連2陽K"
-        elif consec_bear >= 2:
+        elif consec_bear >= 2 and (idx == 0 or c["close"] <= candles[idx - 1]["close"]):
             next_wave = -1
             next_bear_high = max(candles[idx - 1]["high"], c["high"]) if idx >= 1 else c["high"]
             next_bull_low = None

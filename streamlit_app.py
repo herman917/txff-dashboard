@@ -444,7 +444,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         unsafe_allow_html=True,
     )
 
-    # 2. 多週期看板（15分 / 日 / 週）
+    # 2. 多週期看板（30分 / 日 / 週）
     rows_html = []
     for tf in timeframes:
         st_info = tf["streak"]

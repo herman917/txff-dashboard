@@ -30,11 +30,35 @@ st.markdown(
         color: #f8fafc;
       }
       /* 強制所有原生元件文字在手機深色背景上保持高對比亮色 */
-      .stRadio label, .stRadio p, .stRadio span,
       .stSelectbox label, .stSelectbox p,
       .stTextInput label, .stTextInput input,
-      .stButton button, .stCaption, .stCaption p {
+      .stButton button, .stCaption, .stCaption p,
+      .stCheckbox label, .stCheckbox p {
         color: #f8fafc !important;
+      }
+      /* 台指期 / 個股 選項與 太極選股 標題統一放大亮黃色 */
+      div[data-testid="stRadio"] label p,
+      div[data-testid="stRadio"] label span,
+      div[data-testid="stExpander"] summary p,
+      div[data-testid="stExpander"] summary span {
+        font-size: 18px !important;
+        font-weight: 800 !important;
+        color: #fde047 !important;
+      }
+      div[data-testid="stRadio"] > div[role="radiogroup"] {
+        flex-direction: row !important;
+        flex-wrap: wrap !important;
+        gap: 18px !important;
+      }
+      /* 手機直立 RWD：太極選股 條件(轉陽/轉陰/開始查詢)強制維持同一列 */
+      div[data-testid="stExpanderDetails"] div[data-testid="stHorizontalBlock"] {
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        gap: 6px !important;
+      }
+      div[data-testid="stExpanderDetails"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+        min-width: 0 !important;
       }
       .stTextInput input {
         background-color: #0f172a !important;
@@ -223,23 +247,44 @@ def _pattern_svg(pattern: str) -> str:
     return svgs.get(pattern, "")
 
 
-def _status_icon_cell(status: str, pattern: str) -> str:
-    """回傳表格儲存格用的陰陽狀態圖示 HTML"""
-    if status == "陽":
-        badge = '<span class="badge-bull" style="width:40px;padding:2px 0;font-size:12px;">陽</span>'
-        svg = _pattern_svg(pattern) if pattern else ""
-        icon = f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 7px;"><span class="dot-red"></span>{svg}</span>' if svg else ""
-        return f'<div style="display:inline-flex;align-items:center;gap:6px;">{badge}{icon}</div>'
-    if status == "陰":
-        badge = '<span class="badge-bear" style="width:40px;padding:2px 0;font-size:12px;">陰</span>'
-        svg = _pattern_svg(pattern) if pattern else ""
-        icon = f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 7px;"><span class="dot-green"></span>{svg}</span>' if svg else ""
-        return f'<div style="display:inline-flex;align-items:center;gap:6px;">{badge}{icon}</div>'
-    return '<span class="badge-flat" style="width:44px;padding:2px 0;font-size:12px;">盤整</span>'
+def _fmt_short_time(mt: str) -> str:
+    """將 '2026-11-28 04:59:59' 精簡為 '11/28 04:59'（不含年度與秒數）"""
+    if not mt:
+        return "--"
+    import re
+    s = str(mt).strip().replace("-", "/")
+    m = re.search(r"(\d{1,2}/\d{1,2})\s+(\d{1,2}:\d{2})", s)
+    if m:
+        return f"{m.group(1)} {m.group(2)}"
+    return s
 
+
+def _status_icon_cell(status: str, pattern: str) -> str:
+    """回傳表格儲存格用的陰陽狀態圖示 HTML（省略 陽/陰 文字以節省手機寬度）"""
+    if status == "陽":
+        svg = _pattern_svg(pattern) if pattern else ""
+        if svg:
+            return f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 6px;"><span class="dot-red"></span>{svg}</span>'
+        return '<span class="dot-red" style="display:inline-block;"></span>'
+    if status == "陰":
+        svg = _pattern_svg(pattern) if pattern else ""
+        if svg:
+            return f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 6px;"><span class="dot-green"></span>{svg}</span>'
+        return '<span class="dot-green" style="display:inline-block;"></span>'
+    return '<span class="badge-flat" style="width:auto;padding:2px 6px;font-size:11px;">盤整</span>'
+
+
+top_bar_ph = st.empty()
+top_bar_ph.markdown(
+    '<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;">'
+    '<span style="font-size:19px;font-weight:800;color:#ffffff;">台股陰陽波段觀測</span>'
+    '<span style="font-size:13px;color:#cbd5e1;">資料：--</span>'
+    '</div>',
+    unsafe_allow_html=True,
+)
 
 with st.expander("🔍 太極選股", expanded=False):
-    qc1, qc2, qc3 = st.columns([1, 1, 1.4])
+    qc1, qc2, qc3 = st.columns([1, 1, 1.3])
     with qc1:
         chk_bull = st.checkbox("轉陽", value=False)
     with qc2:
@@ -279,20 +324,20 @@ with st.expander("🔍 太極選股", expanded=False):
                 d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""))
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
-                    f'<td style="padding:8px 10px;font-weight:700;color:#f8fafc;white-space:nowrap;">{r["代號"]} {r["名稱"]}</td>'
-                    f'<td style="padding:8px 10px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
-                    f'<td style="padding:8px 10px;text-align:center;">{wk_html}</td>'
-                    f'<td style="padding:8px 10px;text-align:center;">{d_html}</td>'
+                    f'<td style="padding:6px 6px;font-weight:700;color:#f8fafc;white-space:nowrap;">{r["代號"]} {r["名稱"]}</td>'
+                    f'<td style="padding:6px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
+                    f'<td style="padding:6px 4px;text-align:center;">{wk_html}</td>'
+                    f'<td style="padding:6px 4px;text-align:center;">{d_html}</td>'
                     f'</tr>'
                 )
             table_html = (
                 '<div style="max-height:380px;overflow-y:auto;border:1px solid #1e293b;border-radius:10px;background:#0f172a;">'
-                '<table class="tabular" style="width:100%;border-collapse:collapse;font-size:13px;">'
-                '<thead><tr style="background:#020617;color:#94a3b8;font-size:12px;">'
-                '<th style="padding:8px 10px;text-align:left;">代號 / 名稱</th>'
-                '<th style="padding:8px 10px;text-align:right;">收盤價</th>'
-                '<th style="padding:8px 10px;text-align:center;">週狀態</th>'
-                '<th style="padding:8px 10px;text-align:center;">日狀態</th>'
+                '<table class="tabular" style="width:100%;border-collapse:collapse;font-size:12.5px;">'
+                '<thead><tr style="background:#020617;color:#94a3b8;font-size:11.5px;">'
+                '<th style="padding:7px 6px;text-align:left;">代號/名稱</th>'
+                '<th style="padding:7px 6px;text-align:right;">收盤價</th>'
+                '<th style="padding:7px 4px;text-align:center;">週</th>'
+                '<th style="padding:7px 4px;text-align:center;">日</th>'
                 '</tr></thead>'
                 f'<tbody>{"".join(trs)}</tbody>'
                 '</table></div>'
@@ -304,8 +349,8 @@ with st.expander("🔍 太極選股", expanded=False):
 # 頂部控制列
 target_choice = st.radio(
     "監控標的",
-    options=["TXFF", "TWII", "STOCK"],
-    format_func=lambda x: "台指期 (TXFF)" if x == "TXFF" else ("台股大盤 (^TWII)" if x == "TWII" else "台股個股"),
+    options=["TXFF", "STOCK"],
+    format_func=lambda x: "台指期 (TXFF)" if x == "TXFF" else "個股",
     horizontal=True,
     label_visibility="collapsed",
 )
@@ -749,23 +794,24 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     status_bg = "rgba(16,185,129,0.18)" if (quote["is_market_open"] and not quote["is_cached"]) else "rgba(245,158,11,0.18)"
     status_fg = "#6ee7b7" if (quote["is_market_open"] and not quote["is_cached"]) else "#fcd34d"
 
+    # 最上方標題與精簡資料時間
+    top_bar_ph.markdown(
+        f'<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;">'
+        f'<span style="font-size:19px;font-weight:800;color:#ffffff;">{quote["name"]}</span>'
+        f'<span style="font-size:13px;color:#cbd5e1;">資料：{_fmt_short_time(quote["market_time"])}</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
     # 1. 報價總覽卡片
     st.markdown(
         f"""
         <div class="quote-card tabular">
-          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
-            <div>
-              <span style="font-size:20px; font-weight:800; color:#ffffff;">{quote['name']}</span>
-              <span style="margin-left:8px; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:700; background:{status_bg}; color:{status_fg};">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+            <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
+              <span style="padding:3px 10px; border-radius:999px; font-size:12.5px; font-weight:700; background:{status_bg}; color:{status_fg};">
                 {quote['status_text']}
               </span>
-            </div>
-            <div style="font-size:13.5px; color:#cbd5e1;">
-              資料：{quote['market_time'] or '--'}
-            </div>
-          </div>
-          <div style="display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:10px; margin-top:8px;">
-            <div style="display:flex; align-items:baseline; gap:12px;">
               <span style="font-size:30px; font-weight:900; color:{price_color};">{_fmt(quote['price'])}</span>
               <span style="font-size:16px; font-weight:800; color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>
             </div>

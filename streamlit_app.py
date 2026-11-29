@@ -474,28 +474,28 @@ def _pattern_legend_html() -> str:
 
 
 def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
-    """產生 K 線圖左上角的操作提示膠囊（作多/作空加紅綠發光外框與閃燈）"""
+    """產生 K 線圖上方獨立一列的操作提示膠囊（作多/作空加紅綠發光外框與閃燈）"""
     if st1 == "陽" and st2 == "陽":
         lbl, dot, fg, bg, bd, glow, anim = (
-            f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.28)", "#fb7185",
-            "box-shadow:0 0 10px rgba(244,63,94,0.65);", "animation:pulseGlow 1.3s infinite;"
+            f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
+            "box-shadow:0 0 10px rgba(244,63,94,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
     elif st1 == "陰" and st2 == "陰":
         lbl, dot, fg, bg, bd, glow, anim = (
-            f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.28)", "#34d399",
-            "box-shadow:0 0 10px rgba(16,185,129,0.65);", "animation:pulseGlow 1.3s infinite;"
+            f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
+            "box-shadow:0 0 10px rgba(16,185,129,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
     else:
         lbl, dot, fg, bg, bd, glow, anim = (
-            f"{prefix}觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.82)", "rgba(248,250,252,0.35)",
+            f"{prefix}觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)",
             "", ""
         )
     return (
-        f'<div style="position:absolute;top:6px;left:6px;z-index:9;pointer-events:none;'
-        f'display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;'
-        f'font-size:12px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};backdrop-filter:blur(4px);">'
+        f'<div style="display:flex;align-items:center;">'
+        f'<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;'
+        f'font-size:12.5px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};">'
         f'<span style="width:8px;height:8px;border-radius:50%;background:{dot};box-shadow:0 0 6px {dot};{anim}"></span>'
-        f'{lbl}（{combo}）</div>'
+        f'{lbl}（{combo}）</span></div>'
     )
 
 
@@ -552,16 +552,16 @@ def _render_matrix_component(timeframes: list) -> None:
             '</div>'
         )
 
-        in_chart_badge = badge_30m_html if tf_key == "30m" else (badge_1d_html if tf_key == "1d" else "")
+        above_chart_badge = badge_30m_html if tf_key == "30m" else (badge_1d_html if tf_key == "1d" else "")
         rows_html.append(
             f'<div class="tf-row tabular">'
             f'<div class="tf-header">'
             f'<span style="font-size:19px;font-weight:800;color:{tf_color};min-width:44px;">{tf["label"]}</span>'
             f'{badge}{rev_html}{ctrl_html}'
             f'</div>'
+            f'{above_chart_badge}'
             f'<div class="tf-chart-wrap">'
             f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;">'
-            f'{in_chart_badge}'
             f'<div class="kline-stage" style="width:100%;height:100%;"></div>'
             f'</div>'
             f'</div>'
@@ -569,7 +569,7 @@ def _render_matrix_component(timeframes: list) -> None:
         )
 
     payload_json = json.dumps(chart_payload, ensure_ascii=False)
-    comp_height = max(300, len(timeframes) * 290 + 6)
+    comp_height = max(300, len(timeframes) * 290 + 76)
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -947,7 +947,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
   <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>
   <div><span style="color:#34d399;font-weight:800;">● 作空（綠燈）：</span>週在【陰】且日在【陰】（日剛轉陰進場，日轉陽平倉）。</div>
   <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
-  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分K圖左上）：</b>日在【陽】且 30分在【陽】→ 短線作多（正2）；日在【陰】且 30分在【陰】→ 短線作空（反1）；不同向則短線觀望。</div>
+  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分K圖上方）：</b>日在【陽】且 30分在【陽】→ 短線作多（正2）；日在【陰】且 30分在【陰】→ 短線作空（反1）；不同向則短線觀望。</div>
 </div>
 {_pattern_legend_html()}
 </div>""",

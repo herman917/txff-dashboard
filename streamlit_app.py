@@ -308,9 +308,9 @@ top_bar_ph.markdown(
 with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1.3])
     with qc1:
-        chk_bull = st.checkbox("剛轉陽", value=False)
+        chk_bull = st.checkbox("轉陽", value=False)
     with qc2:
-        chk_bear = st.checkbox("剛轉陰", value=False)
+        chk_bear = st.checkbox("轉陰", value=False)
     with qc3:
         scan_clicked = st.button("開始查詢", use_container_width=True)
 
@@ -323,8 +323,8 @@ with st.expander("🔍 太極選股", expanded=False):
         all_rows = screener_all.get("matched", [])
         filtered = []
         for r in all_rows:
-            is_bull = (r["週狀態"] == "陽" and r.get("週距今") == 0) or (r["日狀態"] == "陽" and r.get("日距今") == 0)
-            is_bear = (r["週狀態"] == "陰" and r.get("週距今") == 0) or (r["日狀態"] == "陰" and r.get("日距今") == 0)
+            is_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽" and r.get("日距今") == 0)
+            is_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰" and r.get("日距今") == 0)
             if chk_bull and chk_bear:
                 if not (is_bull or is_bear):
                     continue
@@ -842,24 +842,22 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         else ""
     )
 
-    # 1. 報價總覽卡片
-    st.markdown(
-        f"""
-        <div class="quote-card tabular">
-          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-            <div style="display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;">
-              {stock_title_html}
-              <span style="font-size:30px; font-weight:900; color:{price_color};">{_fmt(quote['price'])}</span>
-              <span style="font-size:16px; font-weight:800; color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>
-            </div>
-            <div style="display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:8px; font-size:14px; font-weight:700; background:{res_bg}; color:{res_fg}; border:1px solid {res_bd};">
-              <span>☯️ 太極：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>
-            </div>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    # 1. 報價總覽卡片（零縮排避免被 Markdown 誤判為 code block）
+    quote_html = (
+        '<div class="quote-card tabular">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">'
+        '<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">'
+        f'{stock_title_html}'
+        f'<span style="font-size:30px;font-weight:900;color:{price_color};">{_fmt(quote["price"])}</span>'
+        f'<span style="font-size:16px;font-weight:800;color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>'
+        '</div>'
+        f'<div style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};">'
+        f'<span>☯️ 太極：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>'
+        '</div>'
+        '</div>'
+        '</div>'
     )
+    st.markdown(quote_html, unsafe_allow_html=True)
 
     # 2. 多週期看板（30分 / 日 / 週）
     _render_matrix_component(timeframes)

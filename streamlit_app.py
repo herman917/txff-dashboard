@@ -306,9 +306,11 @@ def _status_bars_text(status: str, bars: int = None, unit: str = "") -> str:
 
 top_bar_ph = st.empty()
 top_bar_ph.markdown(
-    '<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
-    '<span style="padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(245,158,11,0.18);color:#fcd34d;">--</span>'
-    '<span style="font-size:13px;color:#cbd5e1;">資料：--</span>'
+    '<div class="tabular" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:8px;">'
+    '<span style="justify-self:start;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:rgba(245,158,11,0.18);color:#fcd34d;">--</span>'
+    '<span style="justify-self:center;display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border-radius:999px;font-size:14px;font-weight:800;background:rgba(248,250,252,0.12);border:1px solid rgba(248,250,252,0.35);color:#f8fafc;">'
+    '<span style="width:9px;height:9px;border-radius:50%;background:#f8fafc;box-shadow:0 0 8px #f8fafc;"></span>觀望</span>'
+    '<span style="justify-self:end;font-size:13px;color:#cbd5e1;">資料：--</span>'
     '</div>',
     unsafe_allow_html=True,
 )
@@ -845,11 +847,28 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     status_bg = "rgba(16,185,129,0.18)" if (quote["is_market_open"] and not quote["is_cached"]) else "rgba(245,158,11,0.18)"
     status_fg = "#6ee7b7" if (quote["is_market_open"] and not quote["is_cached"]) else "#fcd34d"
 
-    # 最上方狀態標籤（非盤中 / 盤中即時）與精簡資料時間
+    wk_s = taiji_res.get("wk_sign", 0)
+    d_s = taiji_res.get("d_sign", 0)
+    if wk_s > 0 and d_s > 0:
+        op_label, op_dot, op_fg, op_bg, op_bd = (
+            "作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.22)", "rgba(244,63,94,0.6)"
+        )
+    elif wk_s < 0 and d_s < 0:
+        op_label, op_dot, op_fg, op_bg, op_bd = (
+            "作空", "#10b981", "#34d399", "rgba(5,150,105,0.22)", "rgba(16,185,129,0.6)"
+        )
+    else:
+        op_label, op_dot, op_fg, op_bg, op_bd = (
+            "觀望", "#f8fafc", "#f8fafc", "rgba(248,250,252,0.12)", "rgba(248,250,252,0.35)"
+        )
+
+    # 最上方狀態標籤（左）、操作提示（中：白燈觀望/紅燈作多/綠燈作空）、精簡資料時間（右）
     top_bar_ph.markdown(
-        f'<div class="tabular" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
-        f'<span style="padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:{status_bg};color:{status_fg};">{quote["status_text"]}</span>'
-        f'<span style="font-size:13px;color:#cbd5e1;">資料：{_fmt_short_time(quote["market_time"])}</span>'
+        f'<div class="tabular" style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:8px;">'
+        f'<span style="justify-self:start;padding:3px 10px;border-radius:999px;font-size:12.5px;font-weight:700;background:{status_bg};color:{status_fg};white-space:nowrap;">{quote["status_text"]}</span>'
+        f'<span style="justify-self:center;display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border-radius:999px;font-size:14px;font-weight:800;background:{op_bg};border:1px solid {op_bd};color:{op_fg};white-space:nowrap;">'
+        f'<span style="width:9px;height:9px;border-radius:50%;background:{op_dot};box-shadow:0 0 8px {op_dot};"></span>{op_label}</span>'
+        f'<span style="justify-self:end;font-size:12.5px;color:#cbd5e1;white-space:nowrap;">資料：{_fmt_short_time(quote["market_time"])}</span>'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -885,6 +904,12 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 <div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>近15K已下跌一段且觸底(&le;25%)、未反彈過半(&le;55%)出現轉陽型態（連2陽K/鎚子/吞噬/貫穿/島型反轉/破底翻）。</div>
 <div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>近15K已上漲一段且觸頂(&ge;75%)、未跌破中軸(&ge;45%)出現轉陰型態（連2陰K/流星/吊人/吞噬/烏雲罩日/島型反轉）。</div>
 <div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；亮燈保留 6T 或至波浪觸及對向極值為止。</div>
+<div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
+  <div><b style="color:#f8fafc;">操作策略建議（週線濾網）：</b></div>
+  <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>
+  <div><span style="color:#34d399;font-weight:800;">● 作空（綠燈）：</span>週在【陰】且日在【陰】（日剛轉陰進場，日轉陽平倉）。</div>
+  <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
+</div>
 {_pattern_legend_html()}
 </div>""",
         unsafe_allow_html=True,

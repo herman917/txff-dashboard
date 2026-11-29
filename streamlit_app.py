@@ -281,27 +281,27 @@ def _fmt_short_time(mt: str) -> str:
     return s
 
 
-def _status_icon_cell(status: str, pattern: str, bars: int = None, unit: str = "") -> str:
-    """回傳表格儲存格用的陰陽狀態圖示 HTML（省略 陽/陰 文字以節省手機寬度，附帶已在陽/陰週數或日數）"""
+def _status_icon_only(status: str, pattern: str) -> str:
+    """回傳表格第1列用的陰陽狀態圖示 HTML"""
     if status == "陽":
         svg = _pattern_svg(pattern) if pattern else ""
-        icon = (
-            f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 6px;"><span class="dot-red"></span>{svg}</span>'
-            if svg
-            else '<span class="dot-red" style="display:inline-block;"></span>'
-        )
-        cnt = f'<span style="font-size:11.5px;font-weight:800;color:#fda4af;">{bars}{unit}</span>' if bars is not None else ""
-        return f'<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">{icon}{cnt}</div>'
+        if svg:
+            return f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 6px;"><span class="dot-red"></span>{svg}</span>'
+        return '<span class="dot-red" style="display:inline-block;"></span>'
     if status == "陰":
         svg = _pattern_svg(pattern) if pattern else ""
-        icon = (
-            f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 6px;"><span class="dot-green"></span>{svg}</span>'
-            if svg
-            else '<span class="dot-green" style="display:inline-block;"></span>'
-        )
-        cnt = f'<span style="font-size:11.5px;font-weight:800;color:#6ee7b7;">{bars}{unit}</span>' if bars is not None else ""
-        return f'<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">{icon}{cnt}</div>'
+        if svg:
+            return f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 6px;"><span class="dot-green"></span>{svg}</span>'
+        return '<span class="dot-green" style="display:inline-block;"></span>'
     return '<span class="badge-flat" style="width:auto;padding:2px 6px;font-size:11px;">盤整</span>'
+
+
+def _status_bars_text(status: str, bars: int = None, unit: str = "") -> str:
+    """回傳表格第2列用的已在陽/陰週數或日數"""
+    if bars is None or status not in ("陽", "陰"):
+        return ""
+    col = "#fda4af" if status == "陽" else "#6ee7b7"
+    return f'<span style="font-size:11.5px;font-weight:800;color:{col};">{bars}{unit}</span>'
 
 
 top_bar_ph = st.empty()
@@ -350,16 +350,26 @@ with st.expander("🔍 太極選股", expanded=False):
             for r in filtered:
                 chg = r.get("漲跌")
                 p_col = "#fb7185" if (chg is not None and chg > 0) else ("#34d399" if (chg is not None and chg < 0) else "#e2e8f0")
-                wk_html = _status_icon_cell(r["週狀態"], r.get("週型態名", ""), r.get("週距今"), "週")
-                d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""), r.get("日距今"), "日")
+                wk_icon = _status_icon_only(r["週狀態"], r.get("週型態名", ""))
+                d_icon = _status_icon_only(r["日狀態"], r.get("日型態名", ""))
+                wk_cnt = _status_bars_text(r["週狀態"], r.get("週距今"), "週")
+                d_cnt = _status_bars_text(r["日狀態"], r.get("日距今"), "日")
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
-                    f'<td style="padding:6px 6px;white-space:nowrap;">'
-                    f'<a href="?pick_stock={r["代號"]}" target="_self" class="pick-btn">{r["代號"]} {r["名稱"]}</a>'
+                    f'<td style="padding:6px 6px 2px 6px;white-space:nowrap;">'
+                    f'<a href="?pick_stock={r["代號"]}" target="_self" class="pick-btn">{r["代號"]}</a>'
                     f'</td>'
-                    f'<td style="padding:6px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
-                    f'<td style="padding:6px 4px;text-align:center;">{wk_html}</td>'
-                    f'<td style="padding:6px 4px;text-align:center;">{d_html}</td>'
+                    f'<td style="padding:6px 6px 2px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
+                    f'<td style="padding:6px 4px 2px 4px;text-align:center;">{wk_icon}</td>'
+                    f'<td style="padding:6px 4px 2px 4px;text-align:center;">{d_icon}</td>'
+                    f'</tr>'
+                    f'<tr>'
+                    f'<td style="padding:0 6px 6px 8px;white-space:nowrap;">'
+                    f'<a href="?pick_stock={r["代號"]}" target="_self" style="color:#cbd5e1;font-size:12px;font-weight:600;text-decoration:none;">{r["名稱"]}</a>'
+                    f'</td>'
+                    f'<td style="padding:0 6px 6px 6px;"></td>'
+                    f'<td style="padding:0 4px 6px 4px;text-align:center;">{wk_cnt}</td>'
+                    f'<td style="padding:0 4px 6px 4px;text-align:center;">{d_cnt}</td>'
                     f'</tr>'
                 )
             table_html = (

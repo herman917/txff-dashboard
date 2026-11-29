@@ -60,6 +60,28 @@ st.markdown(
       div[data-testid="stExpanderDetails"] div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
         min-width: 0 !important;
       }
+      .pick-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: #1e293b;
+        border: 1px solid #475569;
+        color: #f8fafc !important;
+        font-weight: 700;
+        font-size: 12.5px;
+        text-decoration: none !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+        transition: background 0.15s, border-color 0.15s, transform 0.1s;
+      }
+      .pick-btn:hover {
+        background: #334155;
+        border-color: #38bdf8;
+      }
+      .pick-btn:active {
+        transform: scale(0.96);
+      }
       .stTextInput input {
         background-color: #0f172a !important;
         border: 1px solid #334155 !important;
@@ -324,8 +346,8 @@ with st.expander("🔍 太極選股", expanded=False):
                 d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""))
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
-                    f'<td style="padding:6px 6px;font-weight:700;white-space:nowrap;">'
-                    f'<a href="?pick_stock={r["代號"]}" target="_self" style="color:#38bdf8;text-decoration:none;font-weight:700;">{r["代號"]} {r["名稱"]}</a>'
+                    f'<td style="padding:6px 6px;white-space:nowrap;">'
+                    f'<a href="?pick_stock={r["代號"]}" target="_self" class="pick-btn">{r["代號"]} {r["名稱"]}</a>'
                     f'</td>'
                     f'<td style="padding:6px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
                     f'<td style="padding:6px 4px;text-align:center;">{wk_html}</td>'

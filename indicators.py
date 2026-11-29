@@ -13,10 +13,9 @@ from zoneinfo import ZoneInfo
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 
-# 4 個時框設定（由短到長排列）
+# 3 個時框設定（由短到長排列）
 TIMEFRAME_CONFIG: List[Dict[str, Any]] = [
     {"key": "15m", "label": "15分", "default_threshold": 0.004},  # 0.4%
-    {"key": "60m", "label": "時", "default_threshold": 0.008},    # 0.8%
     {"key": "1d", "label": "日", "default_threshold": 0.030},     # 3.0%
     {"key": "1wk", "label": "週", "default_threshold": 0.040},    # 4.0%
 ]

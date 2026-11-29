@@ -1388,9 +1388,15 @@ class TaiexMarketService:
             def _rev_pat(tf_obj: Dict[str, Any]) -> Tuple[str, Optional[int]]:
                 markers = tf_obj.get("chart_markers") or []
                 act = next((m for m in reversed(markers) if not m.get("invalidated")), None)
+                mini = tf_obj.get("mini_candles") or []
+                has_forming = 1 if (mini and mini[-1].get("forming")) else 0
+                bars = None
+                if act is not None and mini:
+                    bars = (len(mini) - 1 - has_forming) - act["vis_idx"]
                 rev = tf_obj.get("reversal") or {}
                 pat = (act or {}).get("pattern") or rev.get("pattern") or ""
-                bars = rev.get("bars_ago")
+                if bars is None:
+                    bars = rev.get("bars_ago")
                 return pat, bars
 
             wk_pat, wk_bars = _rev_pat(wk_tf)
@@ -1405,9 +1411,11 @@ class TaiexMarketService:
                 "成交張數": r["lots"],
                 "週狀態": wk_status,
                 "週型態名": wk_pat,
+                "週距今": wk_bars,
                 "週型態": f"{wk_pat} ({wk_bars}T前)" if (wk_pat and wk_bars is not None) else wk_pat,
                 "日狀態": d_status,
                 "日型態名": d_pat,
+                "日距今": d_bars,
                 "日型態": f"{d_pat} ({d_bars}T前)" if (d_pat and d_bars is not None) else d_pat,
                 "太極": res_info.get("action", ""),
             })

@@ -216,7 +216,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v11") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v12") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -226,7 +226,7 @@ def get_market_runtime(_version: str = "v11") -> Tuple[TaiexMarketService, async
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v11")
+service, _bg_loop, _loop_lock = get_market_runtime("v12")
 if (
     not hasattr(service, "ensure_stock_loaded")
     or not hasattr(service, "resolve_stock_query")
@@ -308,9 +308,9 @@ top_bar_ph.markdown(
 with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1.3])
     with qc1:
-        chk_bull = st.checkbox("轉陽", value=False)
+        chk_bull = st.checkbox("剛轉陽", value=False)
     with qc2:
-        chk_bear = st.checkbox("轉陰", value=False)
+        chk_bear = st.checkbox("剛轉陰", value=False)
     with qc3:
         scan_clicked = st.button("開始查詢", use_container_width=True)
 
@@ -323,8 +323,8 @@ with st.expander("🔍 太極選股", expanded=False):
         all_rows = screener_all.get("matched", [])
         filtered = []
         for r in all_rows:
-            is_bull = r["週狀態"] == "陽" and r["日狀態"] == "陽"
-            is_bear = r["週狀態"] == "陰" and r["日狀態"] == "陰"
+            is_bull = (r["週狀態"] == "陽" and r.get("週距今") == 0) or (r["日狀態"] == "陽" and r.get("日距今") == 0)
+            is_bear = (r["週狀態"] == "陰" and r.get("週距今") == 0) or (r["日狀態"] == "陰" and r.get("日距今") == 0)
             if chk_bull and chk_bear:
                 if not (is_bull or is_bear):
                     continue

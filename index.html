@@ -439,7 +439,7 @@
 
     function renderMiniKlineSvg(miniCandles, reversal, chartMarkers) {
       if (!miniCandles || miniCandles.length === 0) return '<div class="text-xs text-slate-500">無 K 線資料</div>';
-      const w = 220, h = 270, padTop = 18, padBot = 18;
+      const w = 220, h = 216, padTop = 18, padBot = 18;
       const hi = Math.max(...miniCandles.map(c => c.h));
       const lo = Math.min(...miniCandles.map(c => c.l));
       const span = Math.max(hi - lo, 0.01);
@@ -492,7 +492,7 @@
         }
       });
 
-      return `<div class="relative w-full h-[270px] bg-slate-950 border border-slate-800 rounded-lg overflow-hidden"><svg width="100%" height="270" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="block">${elems.join('')}</svg>${overlayHtml}</div>`;
+      return `<div class="relative w-full h-[216px] bg-slate-950 border border-slate-800 rounded-lg overflow-hidden"><svg width="100%" height="216" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="block">${elems.join('')}</svg>${overlayHtml}</div>`;
     }
 
     function renderTimeframeRow(tf) {

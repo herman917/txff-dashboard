@@ -270,11 +270,11 @@ def _pattern_svg(pattern: str) -> str:
 
 
 def _mini_kline_svg(mini_candles: list, reversal: dict = None, chart_markers: list = None) -> str:
-    """繪製精簡縮小版 K 線走勢圖 (SVG 220x282)，保留圖內所有 ▲轉陽 / ▼轉陰 轉折標示"""
+    """繪製精簡縮小版 K 線走勢圖 (SVG 220x226)，保留圖內所有 ▲轉陽 / ▼轉陰 轉折標示"""
     if not mini_candles:
         return '<div style="font-size:12px;color:#64748b;">無 K 線資料</div>'
 
-    w, h = 220, 282
+    w, h = 220, 226
     pad_top, pad_bot = 18, 18
     hi = max(c["h"] for c in mini_candles)
     lo = min(c["l"] for c in mini_candles)
@@ -362,8 +362,8 @@ def _mini_kline_svg(mini_candles: list, reversal: dict = None, chart_markers: li
     overlay_html = "".join(overlay_parts)
 
     return (
-        f'<div style="position:relative;width:100%;height:282px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;">'
-        f'<svg width="100%" height="282" viewBox="0 0 {w} {h}" preserveAspectRatio="none" style="display:block;">'
+        f'<div style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;">'
+        f'<svg width="100%" height="226" viewBox="0 0 {w} {h}" preserveAspectRatio="none" style="display:block;">'
         f'{"".join(elems)}</svg>'
         f'{overlay_html}'
         f'</div>'

@@ -4,11 +4,13 @@
 """
 
 import asyncio
+import json
 import threading
 from datetime import timedelta
 from typing import Dict, Tuple
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from crawler import TaiexMarketService
 from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
@@ -269,105 +271,285 @@ def _pattern_svg(pattern: str) -> str:
     return svgs.get(pattern, "")
 
 
-def _mini_kline_svg(mini_candles: list, reversal: dict = None, chart_markers: list = None) -> str:
-    """繪製精簡縮小版 K 線走勢圖 (SVG 220x226)，保留圖內所有 ▲轉陽 / ▼轉陰 轉折標示"""
-    if not mini_candles:
-        return '<div style="font-size:12px;color:#64748b;">無 K 線資料</div>'
+def _render_matrix_component(timeframes: list) -> None:
+    """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
+    rows_html = []
+    chart_payload = {}
+    for tf in timeframes:
+        tf_key = tf["timeframe"]
+        st_info = tf["streak"]
+        if st_info["status"] == "陽":
+            badge = '<span class="badge-bull">陽</span>'
+            tf_color = "#fb7185"
+        elif st_info["status"] == "陰":
+            badge = '<span class="badge-bear">陰</span>'
+            tf_color = "#34d399"
+        else:
+            badge = '<span class="badge-flat">盤整</span>'
+            tf_color = "#ffffff"
 
-    w, h = 220, 226
-    pad_top, pad_bot = 18, 18
-    hi = max(c["h"] for c in mini_candles)
-    lo = min(c["l"] for c in mini_candles)
-    span = max(hi - lo, 0.01)
+        markers_list = tf.get("chart_markers") or []
+        active_marker = next((m for m in reversed(markers_list) if not m.get("invalidated")), None)
+        rev = tf.get("reversal") or {}
+        disp_sig = (active_marker or {}).get("signal") or rev.get("signal")
+        disp_pat = (active_marker or {}).get("pattern") or rev.get("pattern")
+        rev_html = ""
+        if disp_sig == "bull_reversal" and disp_pat:
+            svg_icon = _pattern_svg(disp_pat)
+            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
+            rev_html = f'<div class="rev-bull rev-taiji-bull" style="margin-top:0;"><span class="dot-red"></span>{svg_icon}<span>{pat_label}</span></div>'
+        elif disp_sig == "bear_reversal" and disp_pat:
+            svg_icon = _pattern_svg(disp_pat)
+            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
+            rev_html = f'<div class="rev-bear rev-taiji-bear" style="margin-top:0;"><span class="dot-green"></span>{svg_icon}<span>{pat_label}</span></div>'
 
-    def y_of(price: float) -> float:
-        return pad_top + (hi - price) / span * (h - pad_top - pad_bot)
+        chart_payload[tf_key] = {
+            "candles": tf.get("mini_candles") or [],
+            "reversal": rev,
+            "markers": markers_list,
+        }
 
-    n = len(mini_candles)
-    step = w / max(n, 1)
-    bar_w = max(3.5, min(9.0, step * 0.65))
-    elems = []
-    coords = []
-    for i, c in enumerate(mini_candles):
-        cx = i * step + step / 2.0
-        yo, yh, yl, yc = y_of(c["o"]), y_of(c["h"]), y_of(c["l"]), y_of(c["c"])
-        coords.append((cx, yh, yl))
-        col = "#f43f5e" if c["c"] > c["o"] else ("#10b981" if c["c"] < c["o"] else "#94a3b8")
-        op = "0.55" if c.get("forming") else "1"
-        body_top = min(yo, yc)
-        body_h = max(abs(yc - yo), 2.0)
-        elems.append(f'<line x1="{cx:.1f}" y1="{yh:.1f}" x2="{cx:.1f}" y2="{yl:.1f}" stroke="{col}" stroke-width="1.3" opacity="{op}"/>')
-        elems.append(f'<rect x="{cx - bar_w/2:.1f}" y="{body_top:.1f}" width="{bar_w:.1f}" height="{body_h:.1f}" rx="0.8" fill="{col}" opacity="{op}"/>')
+        rows_html.append(
+            f'<div class="tf-row tabular">'
+            f'<div class="tf-header">'
+            f'<span style="font-size:19px;font-weight:800;color:{tf_color};min-width:44px;">{tf["label"]}</span>'
+            f'{badge}{rev_html}'
+            f'</div>'
+            f'<div class="tf-chart-wrap">'
+            f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;"></div>'
+            f'</div>'
+            f'</div>'
+        )
 
-    # 保留 K 線圖內所有 ▲轉陽 / ▼轉陰 轉折標誌（僅在無狀態機標誌時以 reversal 補位）
-    markers = list(chart_markers or [])
-    rev = reversal or {}
-    sig = rev.get("signal", "none")
-    if not markers and sig in ("bull_reversal", "bear_reversal"):
-        has_forming = 1 if mini_candles[-1].get("forming") else 0
-        rev_idx = n - 1 - has_forming - int(rev.get("bars_ago", 0))
-        if 0 <= rev_idx < n:
-            markers.append({"vis_idx": rev_idx, "signal": sig})
+    payload_json = json.dumps(chart_payload, ensure_ascii=False)
+    comp_height = max(300, len(timeframes) * 290 + 6)
+    html_doc = f"""<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0; padding: 0; background: transparent;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+  }}
+  .tabular {{ font-variant-numeric: tabular-nums; }}
+  .matrix-card {{
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 12px;
+    overflow: hidden;
+  }}
+  .tf-row {{
+    display: flex; flex-direction: column; gap: 10px;
+    padding: 12px 16px; border-bottom: 1px solid #1e293b;
+  }}
+  .tf-row:last-child {{ border-bottom: none; }}
+  .tf-header {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }}
+  .tf-chart-wrap {{ width: 100%; }}
+  .badge-bull {{
+    display: inline-block; width: 54px; padding: 4px 0; border-radius: 6px;
+    background: #e11d48; color: #fff; font-weight: 800; font-size: 14px; text-align: center;
+  }}
+  .badge-bear {{
+    display: inline-block; width: 54px; padding: 4px 0; border-radius: 6px;
+    background: #059669; color: #fff; font-weight: 800; font-size: 14px; text-align: center;
+  }}
+  .badge-flat {{
+    display: inline-block; width: 54px; padding: 4px 0; border-radius: 6px;
+    background: #334155; color: #f8fafc; font-weight: 800; font-size: 14px; text-align: center;
+  }}
+  @keyframes pulseGlow {{
+    0%, 100% {{ opacity: 1; transform: scale(1); }}
+    50% {{ opacity: 0.55; transform: scale(1.18); }}
+  }}
+  .rev-bull {{
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    background: rgba(225,29,72,0.22); color: #fecdd3; border: 1px solid rgba(244,63,94,0.65);
+  }}
+  .rev-bear {{
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    background: rgba(5,150,105,0.22); color: #a7f3d0; border: 1px solid rgba(16,185,129,0.65);
+  }}
+  .rev-taiji-bull {{
+    background: linear-gradient(90deg, rgba(225,29,72,0.38), rgba(244,63,94,0.2));
+    border: 1.5px solid #fb7185; box-shadow: 0 0 12px rgba(244,63,94,0.45); color: #fff1f2;
+  }}
+  .rev-taiji-bear {{
+    background: linear-gradient(90deg, rgba(5,150,105,0.38), rgba(16,185,129,0.2));
+    border: 1.5px solid #34d399; box-shadow: 0 0 12px rgba(16,185,129,0.45); color: #ecfdf5;
+  }}
+  .dot-red {{
+    width: 8px; height: 8px; border-radius: 50%; background: #f43f5e;
+    box-shadow: 0 0 8px #f43f5e; animation: pulseGlow 1.3s infinite;
+  }}
+  .dot-green {{
+    width: 8px; height: 8px; border-radius: 50%; background: #10b981;
+    box-shadow: 0 0 8px #10b981; animation: pulseGlow 1.3s infinite;
+  }}
+</style>
+</head>
+<body>
+<div class="matrix-card">{"".join(rows_html)}</div>
+<script>
+(function() {{
+  const DATA = {payload_json};
+  const DEFAULT_COUNT = 45, MIN_COUNT = 15, MAX_COUNT = 150;
 
-    overlay_parts = []
-    for m in markers:
-        m_idx = m.get("vis_idx", -1)
-        m_sig = m.get("signal")
-        is_inv = bool(m.get("invalidated", False))
-        if 0 <= m_idx < n and m_sig in ("bull_reversal", "bear_reversal"):
-            rx, _, _ = coords[m_idx]
-            left_pct = max(8.0, min(92.0, (rx / w) * 100.0))
-            if m_sig == "bull_reversal":
-                line_col = "rgba(244,63,94,0.25)" if is_inv else "rgba(244,63,94,0.55)"
-                elems.append(
-                    f'<line x1="{rx:.1f}" y1="{pad_top - 4}" x2="{rx:.1f}" y2="{h - pad_bot + 2}" '
-                    f'stroke="{line_col}" stroke-width="1.2" stroke-dasharray="2,2"/>'
-                )
-                if is_inv:
-                    badge_style = (
-                        "font-size:11px;font-weight:700;color:rgba(253,164,175,0.8);"
-                        "background:rgba(2,6,23,0.75);border:1px dashed rgba(244,63,94,0.65);"
-                        "padding:0px 5px;border-radius:4px;"
-                    )
-                else:
-                    badge_style = (
-                        "font-size:11.5px;font-weight:800;color:#ffffff;background:#e11d48;"
-                        "box-shadow:0 0 8px rgba(244,63,94,0.8);padding:1px 6px;border-radius:4px;"
-                    )
-                overlay_parts.append(
-                    f'<div style="position:absolute;bottom:2px;left:{left_pct:.1f}%;transform:translateX(-50%);'
-                    f'{badge_style}white-space:nowrap;pointer-events:none;">▲轉陽</div>'
-                )
-            else:
-                line_col = "rgba(16,185,129,0.25)" if is_inv else "rgba(16,185,129,0.55)"
-                elems.append(
-                    f'<line x1="{rx:.1f}" y1="{pad_top - 2}" x2="{rx:.1f}" y2="{h - pad_bot + 4}" '
-                    f'stroke="{line_col}" stroke-width="1.2" stroke-dasharray="2,2"/>'
-                )
-                if is_inv:
-                    badge_style = (
-                        "font-size:11px;font-weight:700;color:rgba(110,231,183,0.8);"
-                        "background:rgba(2,6,23,0.75);border:1px dashed rgba(16,185,129,0.65);"
-                        "padding:0px 5px;border-radius:4px;"
-                    )
-                else:
-                    badge_style = (
-                        "font-size:11.5px;font-weight:800;color:#ffffff;background:#059669;"
-                        "box-shadow:0 0 8px rgba(16,185,129,0.8);padding:1px 6px;border-radius:4px;"
-                    )
-                overlay_parts.append(
-                    f'<div style="position:absolute;top:2px;left:{left_pct:.1f}%;transform:translateX(-50%);'
-                    f'{badge_style}white-space:nowrap;pointer-events:none;">▼轉陰</div>'
-                )
-    overlay_html = "".join(overlay_parts)
+  function loadCount(tfKey, maxLen) {{
+    let saved = DEFAULT_COUNT;
+    try {{
+      const v = parseInt(localStorage.getItem("kline_zoom_" + tfKey), 10);
+      if (!isNaN(v)) saved = v;
+    }} catch (e) {{}}
+    const lo = Math.min(MIN_COUNT, maxLen);
+    const hi = Math.min(MAX_COUNT, maxLen);
+    return Math.max(lo, Math.min(hi, saved));
+  }}
 
-    return (
-        f'<div style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;">'
-        f'<svg width="100%" height="226" viewBox="0 0 {w} {h}" preserveAspectRatio="none" style="display:block;">'
-        f'{"".join(elems)}</svg>'
-        f'{overlay_html}'
-        f'</div>'
-    )
+  function saveCount(tfKey, count) {{
+    try {{ localStorage.setItem("kline_zoom_" + tfKey, String(count)); }} catch (e) {{}}
+  }}
+
+  function drawBox(box, tfKey, count) {{
+    const entry = DATA[tfKey];
+    if (!entry || !entry.candles || entry.candles.length === 0) {{
+      box.innerHTML = '<div style="font-size:12px;color:#64748b;padding:8px;">無 K 線資料</div>';
+      return;
+    }}
+    const all = entry.candles;
+    const total = all.length;
+    const start = Math.max(0, total - count);
+    const vis = all.slice(start);
+    const n = vis.length;
+    const w = 220, h = 226, padTop = 18, padBot = 18;
+    let hi = -Infinity, lo = Infinity;
+    for (let i = 0; i < n; i++) {{
+      if (vis[i].h > hi) hi = vis[i].h;
+      if (vis[i].l < lo) lo = vis[i].l;
+    }}
+    const span = Math.max(hi - lo, 0.01);
+    const yOf = (p) => padTop + ((hi - p) / span) * (h - padTop - padBot);
+    const step = w / Math.max(n, 1);
+    const barW = Math.max(1.2, Math.min(11.0, step * 0.65));
+
+    const elems = [];
+    const coords = [];
+    for (let i = 0; i < n; i++) {{
+      const c = vis[i];
+      const cx = i * step + step / 2;
+      const yo = yOf(c.o), yh = yOf(c.h), yl = yOf(c.l), yc = yOf(c.c);
+      coords.push(cx);
+      const col = c.c > c.o ? "#f43f5e" : (c.c < c.o ? "#10b981" : "#94a3b8");
+      const op = c.forming ? "0.55" : "1";
+      const top = Math.min(yo, yc);
+      const bh = Math.max(Math.abs(yc - yo), 2);
+      elems.push(`<line x1="${{cx.toFixed(1)}}" y1="${{yh.toFixed(1)}}" x2="${{cx.toFixed(1)}}" y2="${{yl.toFixed(1)}}" stroke="${{col}}" stroke-width="1.2" opacity="${{op}}"/>`);
+      elems.push(`<rect x="${{(cx - barW / 2).toFixed(1)}}" y="${{top.toFixed(1)}}" width="${{barW.toFixed(1)}}" height="${{bh.toFixed(1)}}" rx="0.6" fill="${{col}}" opacity="${{op}}"/>`);
+    }}
+
+    const markers = [];
+    (entry.markers || []).forEach(m => {{
+      const li = m.vis_idx - start;
+      if (li >= 0 && li < n) markers.push({{ idx: li, signal: m.signal, invalidated: !!m.invalidated }});
+    }});
+    const rev = entry.reversal || {{}};
+    if (markers.length === 0 && (rev.signal === "bull_reversal" || rev.signal === "bear_reversal")) {{
+      const hasForming = vis[n - 1].forming ? 1 : 0;
+      const revIdx = n - 1 - hasForming - (rev.bars_ago || 0);
+      if (revIdx >= 0 && revIdx < n) markers.push({{ idx: revIdx, signal: rev.signal, invalidated: false }});
+    }}
+
+    let overlay = "";
+    markers.forEach(m => {{
+      const rx = coords[m.idx];
+      const leftPct = Math.max(8, Math.min(92, (rx / w) * 100));
+      if (m.signal === "bull_reversal") {{
+        const lineCol = m.invalidated ? "rgba(244,63,94,0.25)" : "rgba(244,63,94,0.55)";
+        const st = m.invalidated
+          ? "font-size:11px;font-weight:700;color:rgba(253,164,175,0.8);background:rgba(2,6,23,0.75);border:1px dashed rgba(244,63,94,0.65);padding:0px 5px;border-radius:4px;"
+          : "font-size:11.5px;font-weight:800;color:#ffffff;background:#e11d48;box-shadow:0 0 8px rgba(244,63,94,0.8);padding:1px 6px;border-radius:4px;";
+        elems.push(`<line x1="${{rx.toFixed(1)}}" y1="${{padTop - 4}}" x2="${{rx.toFixed(1)}}" y2="${{h - padBot + 2}}" stroke="${{lineCol}}" stroke-width="1.2" stroke-dasharray="2,2"/>`);
+        overlay += `<div style="position:absolute;bottom:2px;left:${{leftPct.toFixed(1)}}%;transform:translateX(-50%);${{st}}white-space:nowrap;pointer-events:none;">▲轉陽</div>`;
+      }} else if (m.signal === "bear_reversal") {{
+        const lineCol = m.invalidated ? "rgba(16,185,129,0.25)" : "rgba(16,185,129,0.55)";
+        const st = m.invalidated
+          ? "font-size:11px;font-weight:700;color:rgba(110,231,183,0.8);background:rgba(2,6,23,0.75);border:1px dashed rgba(16,185,129,0.65);padding:0px 5px;border-radius:4px;"
+          : "font-size:11.5px;font-weight:800;color:#ffffff;background:#059669;box-shadow:0 0 8px rgba(16,185,129,0.8);padding:1px 6px;border-radius:4px;";
+        elems.push(`<line x1="${{rx.toFixed(1)}}" y1="${{padTop - 2}}" x2="${{rx.toFixed(1)}}" y2="${{h - padBot + 4}}" stroke="${{lineCol}}" stroke-width="1.2" stroke-dasharray="2,2"/>`);
+        overlay += `<div style="position:absolute;top:2px;left:${{leftPct.toFixed(1)}}%;transform:translateX(-50%);${{st}}white-space:nowrap;pointer-events:none;">▼轉陰</div>`;
+      }}
+    }});
+
+    overlay += `<div style="position:absolute;bottom:4px;right:6px;font-size:10px;font-weight:700;color:rgba(148,163,184,0.75);background:rgba(2,6,23,0.65);padding:1px 5px;border-radius:4px;pointer-events:none;">${{n}}K</div>`;
+    box.innerHTML = `<svg width="100%" height="226" viewBox="0 0 ${{w}} ${{h}}" preserveAspectRatio="none" style="display:block;">${{elems.join("")}}</svg>${{overlay}}`;
+  }}
+
+  document.querySelectorAll(".kline-box").forEach(box => {{
+    const tfKey = box.getAttribute("data-tf");
+    const entry = DATA[tfKey] || {{ candles: [] }};
+    const maxLen = entry.candles.length;
+    const loBound = Math.min(MIN_COUNT, maxLen);
+    const hiBound = Math.min(MAX_COUNT, maxLen);
+    let count = loadCount(tfKey, maxLen);
+    drawBox(box, tfKey, count);
+
+    let startDist = 0, startCount = count;
+    const getDist = (t1, t2) => Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+    box.addEventListener("touchstart", (e) => {{
+      if (e.touches.length === 2) {{
+        e.preventDefault();
+        startDist = getDist(e.touches[0], e.touches[1]);
+        startCount = count;
+      }}
+    }}, {{ passive: false }});
+
+    box.addEventListener("touchmove", (e) => {{
+      if (e.touches.length === 2 && startDist > 0) {{
+        e.preventDefault();
+        const dist = getDist(e.touches[0], e.touches[1]);
+        const next = Math.max(loBound, Math.min(hiBound, Math.round(startCount * (startDist / Math.max(dist, 1)))));
+        if (next !== count) {{
+          count = next;
+          saveCount(tfKey, count);
+          drawBox(box, tfKey, count);
+        }}
+      }}
+    }}, {{ passive: false }});
+
+    box.addEventListener("touchend", (e) => {{
+      if (e.touches.length < 2) startDist = 0;
+    }});
+    box.addEventListener("touchcancel", () => {{ startDist = 0; }});
+
+    box.addEventListener("wheel", (e) => {{
+      if (e.ctrlKey || e.metaKey) {{
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? 4 : -4;
+        const next = Math.max(loBound, Math.min(hiBound, count + delta));
+        if (next !== count) {{
+          count = next;
+          saveCount(tfKey, count);
+          drawBox(box, tfKey, count);
+        }}
+      }}
+    }}, {{ passive: false }});
+
+    box.addEventListener("dblclick", () => {{
+      count = Math.max(loBound, Math.min(hiBound, DEFAULT_COUNT));
+      saveCount(tfKey, count);
+      drawBox(box, tfKey, count);
+    }});
+  }});
+}})();
+</script>
+</body>
+</html>"""
+    components.html(html_doc, height=comp_height, scrolling=False)
 
 
 @st.fragment(run_every=timedelta(seconds=interval_sec))
@@ -445,49 +627,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     )
 
     # 2. 多週期看板（30分 / 日 / 週）
-    rows_html = []
-    for tf in timeframes:
-        st_info = tf["streak"]
-
-        if st_info["status"] == "陽":
-            badge = '<span class="badge-bull">陽</span>'
-            tf_color = "#fb7185"
-        elif st_info["status"] == "陰":
-            badge = '<span class="badge-bear">陰</span>'
-            tf_color = "#34d399"
-        else:
-            badge = '<span class="badge-flat">盤整</span>'
-            tf_color = "#ffffff"
-
-        markers_list = tf.get("chart_markers") or []
-        active_marker = next((m for m in reversed(markers_list) if not m.get("invalidated")), None)
-        rev = tf.get("reversal") or {}
-        disp_sig = (active_marker or {}).get("signal") or rev.get("signal")
-        disp_pat = (active_marker or {}).get("pattern") or rev.get("pattern")
-        rev_html = ""
-        if disp_sig == "bull_reversal" and disp_pat:
-            svg_icon = _pattern_svg(disp_pat)
-            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
-            rev_html = f'<div class="rev-bull rev-taiji-bull" style="margin-top:0;"><span class="dot-red"></span>{svg_icon}<span>{pat_label}</span></div>'
-        elif disp_sig == "bear_reversal" and disp_pat:
-            svg_icon = _pattern_svg(disp_pat)
-            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
-            rev_html = f'<div class="rev-bear rev-taiji-bear" style="margin-top:0;"><span class="dot-green"></span>{svg_icon}<span>{pat_label}</span></div>'
-
-        mini_kline_html = _mini_kline_svg(tf.get("mini_candles") or [], rev, tf.get("chart_markers") or [])
-
-        row_str = (
-            f'<div class="tf-row tabular">'
-            f'<div class="tf-header">'
-            f'<span style="font-size:19px;font-weight:800;color:{tf_color};min-width:44px;">{tf["label"]}</span>'
-            f'{badge}{rev_html}'
-            f'</div>'
-            f'<div class="tf-chart-wrap">{mini_kline_html}</div>'
-            f'</div>'
-        )
-        rows_html.append(row_str)
-
-    st.markdown(f'<div class="matrix-card">{"".join(rows_html)}</div>', unsafe_allow_html=True)
+    _render_matrix_component(timeframes)
     st.markdown(
         f"""<div style="margin-top:10px;padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
 <div><b style="color:#f8fafc;">資料來源：</b>{quote['source']} ｜ <b style="color:#f8fafc;">陰陽狀態：</b>太極波段延續（轉陽後維持【陽】、轉陰後維持【陰】，單根反彈/回檔不改趨勢）。</div>

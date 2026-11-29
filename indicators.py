@@ -721,8 +721,8 @@ def evaluate_all_timeframes(
         has_forming = bool(candles and len(confirmed_candles) < len(candles))
         forming_color = _candle_color(candles[-1]) if has_forming else None
 
-        # 提供最近最多 45 根 K 線供前端繪製縮小 K 線走勢圖，並標出圖內所有轉陽 / 轉陰位置
-        vis_count = 44 if has_forming else 45
+        # 提供最近最多 150 根 K 線供前端繪製與雙指縮放 K 線走勢圖，並標出圖內所有轉陽 / 轉陰位置
+        vis_count = 149 if has_forming else 150
         vis_start = max(0, len(confirmed_candles) - vis_count)
         mini_candles = [
             {"o": c["open"], "h": c["high"], "l": c["low"], "c": c["close"], "forming": False}

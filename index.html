@@ -413,6 +413,7 @@
       // 2. 渲染 5 週期多空力道矩陣
       const container = document.getElementById('matrix-rows');
       container.innerHTML = timeframes.map(renderTimeframeRow).join('');
+      bindKlineCharts();
     }
 
     function getPatternSvg(pattern) {
@@ -436,17 +437,39 @@
       return svgs[pattern] || '';
     }
 
-    function renderMiniKlineSvg(miniCandles, reversal, chartMarkers) {
-      if (!miniCandles || miniCandles.length === 0) return '<div class="text-xs text-slate-500">無 K 線資料</div>';
+    window._klineStore = {};
+    const KLINE_DEFAULT = 45, KLINE_MIN = 15, KLINE_MAX = 150;
+
+    function loadKlineCount(tfKey, maxLen) {
+      let saved = KLINE_DEFAULT;
+      try {
+        const v = parseInt(localStorage.getItem('kline_zoom_' + tfKey), 10);
+        if (!isNaN(v)) saved = v;
+      } catch (e) {}
+      const lo = Math.min(KLINE_MIN, maxLen);
+      const hi = Math.min(KLINE_MAX, maxLen);
+      return Math.max(lo, Math.min(hi, saved));
+    }
+
+    function saveKlineCount(tfKey, count) {
+      try { localStorage.setItem('kline_zoom_' + tfKey, String(count)); } catch (e) {}
+    }
+
+    function renderMiniKlineSvg(miniCandles, reversal, chartMarkers, count) {
+      if (!miniCandles || miniCandles.length === 0) return '<div class="text-xs text-slate-500 p-2">無 K 線資料</div>';
+      const total = miniCandles.length;
+      const start = Math.max(0, total - (count || KLINE_DEFAULT));
+      const vis = miniCandles.slice(start);
+      const n = vis.length;
       const w = 220, h = 216, padTop = 18, padBot = 18;
-      const hi = Math.max(...miniCandles.map(c => c.h));
-      const lo = Math.min(...miniCandles.map(c => c.l));
+      const hi = Math.max(...vis.map(c => c.h));
+      const lo = Math.min(...vis.map(c => c.l));
       const span = Math.max(hi - lo, 0.01);
       const yOf = p => padTop + ((hi - p) / span) * (h - padTop - padBot);
-      const step = w / miniCandles.length;
-      const barW = Math.max(3.5, Math.min(9, step * 0.65));
+      const step = w / Math.max(n, 1);
+      const barW = Math.max(1.2, Math.min(11, step * 0.65));
       const coords = [];
-      const elems = miniCandles.map((c, i) => {
+      const elems = vis.map((c, i) => {
         const cx = i * step + step / 2;
         const yo = yOf(c.o), yh = yOf(c.h), yl = yOf(c.l), yc = yOf(c.c);
         coords.push([cx, yh, yl]);
@@ -454,13 +477,17 @@
         const op = c.forming ? '0.55' : '1';
         const top = Math.min(yo, yc);
         const bh = Math.max(Math.abs(yc - yo), 2);
-        return `<line x1="${cx.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1.3" opacity="${op}"/><rect x="${(cx - barW / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="0.8" fill="${col}" opacity="${op}"/>`;
+        return `<line x1="${cx.toFixed(1)}" y1="${yh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="${col}" stroke-width="1.2" opacity="${op}"/><rect x="${(cx - barW / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="0.6" fill="${col}" opacity="${op}"/>`;
       });
 
-      const markers = [...(chartMarkers || [])];
+      const markers = [];
+      (chartMarkers || []).forEach(m => {
+        const li = m.vis_idx - start;
+        if (li >= 0 && li < n) markers.push({ vis_idx: li, signal: m.signal, invalidated: m.invalidated });
+      });
       if (markers.length === 0 && reversal && (reversal.signal === 'bull_reversal' || reversal.signal === 'bear_reversal')) {
-        const hasForming = miniCandles[miniCandles.length - 1].forming ? 1 : 0;
-        const revIdx = miniCandles.length - 1 - hasForming - (reversal.bars_ago || 0);
+        const hasForming = vis[n - 1].forming ? 1 : 0;
+        const revIdx = n - 1 - hasForming - (reversal.bars_ago || 0);
         if (revIdx >= 0 && revIdx < coords.length) {
           markers.push({ vis_idx: revIdx, signal: reversal.signal });
         }
@@ -491,7 +518,71 @@
         }
       });
 
-      return `<div class="relative w-full h-[216px] bg-slate-950 border border-slate-800 rounded-lg overflow-hidden"><svg width="100%" height="216" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="block">${elems.join('')}</svg>${overlayHtml}</div>`;
+      overlayHtml += `<div style="position:absolute;bottom:4px;right:6px;font-size:10px;font-weight:700;color:rgba(148,163,184,0.75);background:rgba(2,6,23,0.65);padding:1px 5px;border-radius:4px;pointer-events:none;">${n}K</div>`;
+      return `<svg width="100%" height="216" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="block">${elems.join('')}</svg>${overlayHtml}`;
+    }
+
+    function bindKlineCharts() {
+      document.querySelectorAll('.kline-box').forEach(box => {
+        const tfKey = box.getAttribute('data-tf');
+        const entry = window._klineStore[tfKey] || { candles: [] };
+        const maxLen = (entry.candles || []).length;
+        const loBound = Math.min(KLINE_MIN, maxLen);
+        const hiBound = Math.min(KLINE_MAX, maxLen);
+        let count = loadKlineCount(tfKey, maxLen);
+        const redraw = () => {
+          box.innerHTML = renderMiniKlineSvg(entry.candles, entry.reversal, entry.markers, count);
+        };
+        redraw();
+
+        let startDist = 0, startCount = count;
+        const getDist = (t1, t2) => Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+
+        box.addEventListener('touchstart', (e) => {
+          if (e.touches.length === 2) {
+            e.preventDefault();
+            startDist = getDist(e.touches[0], e.touches[1]);
+            startCount = count;
+          }
+        }, { passive: false });
+
+        box.addEventListener('touchmove', (e) => {
+          if (e.touches.length === 2 && startDist > 0) {
+            e.preventDefault();
+            const dist = getDist(e.touches[0], e.touches[1]);
+            const next = Math.max(loBound, Math.min(hiBound, Math.round(startCount * (startDist / Math.max(dist, 1)))));
+            if (next !== count) {
+              count = next;
+              saveKlineCount(tfKey, count);
+              redraw();
+            }
+          }
+        }, { passive: false });
+
+        box.addEventListener('touchend', (e) => {
+          if (e.touches.length < 2) startDist = 0;
+        });
+        box.addEventListener('touchcancel', () => { startDist = 0; });
+
+        box.addEventListener('wheel', (e) => {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 4 : -4;
+            const next = Math.max(loBound, Math.min(hiBound, count + delta));
+            if (next !== count) {
+              count = next;
+              saveKlineCount(tfKey, count);
+              redraw();
+            }
+          }
+        }, { passive: false });
+
+        box.addEventListener('dblclick', () => {
+          count = Math.max(loBound, Math.min(hiBound, KLINE_DEFAULT));
+          saveKlineCount(tfKey, count);
+          redraw();
+        });
+      });
     }
 
     function renderTimeframeRow(tf) {
@@ -608,7 +699,8 @@
           </div>
           <!-- 下方：縮小 K 線走勢圖 -->
           <div class="w-full tabular-nums">
-            ${renderMiniKlineSvg(mini_candles, reversal, chart_markers)}
+            ${(() => { window._klineStore[tf.timeframe] = { candles: mini_candles, reversal, markers: chart_markers }; return ''; })()}
+            <div class="kline-box relative w-full h-[216px] bg-slate-950 border border-slate-800 rounded-lg overflow-hidden select-none" style="touch-action:pan-y;" data-tf="${tf.timeframe}"></div>
           </div>
         </div>
       `;

@@ -271,6 +271,46 @@ def _pattern_svg(pattern: str) -> str:
     return svgs.get(pattern, "")
 
 
+def _pattern_legend_html() -> str:
+    """產生頁面下方的陰陽狀態圖示對照說明"""
+    bull_items = [
+        ("連2陽K", "連2陽K"),
+        ("突破轉陰高點", "突破轉陰高點"),
+        ("鎚子", "鎚子"),
+        ("多頭吞噬", "吞噬"),
+        ("多頭貫穿", "貫穿"),
+        ("多頭島型反轉", "島型反轉"),
+        ("破底翻", "破底翻"),
+    ]
+    bear_items = [
+        ("連2陰K", "連2陰K"),
+        ("跌破轉陽低點", "跌破轉陽低點"),
+        ("流星", "流星"),
+        ("吊人", "吊人"),
+        ("空頭吞噬", "吞噬"),
+        ("烏雲罩日", "烏雲罩日"),
+        ("空頭島型反轉", "島型反轉"),
+        ("假突破翻黑", "假突破翻黑"),
+    ]
+
+    def _chips(items: list, bd_col: str, bg_col: str, tx_col: str) -> str:
+        return "".join(
+            f'<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;'
+            f'background:{bg_col};border:1px solid {bd_col};color:{tx_col};font-size:11.5px;font-weight:700;">'
+            f'{_pattern_svg(key)}<span>{label}</span></span>'
+            for key, label in items
+        )
+
+    bull_row = _chips(bull_items, "rgba(244,63,94,0.45)", "rgba(225,29,72,0.14)", "#fecdd3")
+    bear_row = _chips(bear_items, "rgba(16,185,129,0.45)", "rgba(5,150,105,0.14)", "#a7f3d0")
+    return (
+        '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;display:flex;flex-direction:column;gap:6px;">'
+        f'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><span style="color:#fda4af;font-weight:800;font-size:12px;">▲ 轉陽圖示：</span>{bull_row}</div>'
+        f'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><span style="color:#6ee7b7;font-weight:800;font-size:12px;">▼ 轉陰圖示：</span>{bear_row}</div>'
+        '</div>'
+    )
+
+
 def _render_matrix_component(timeframes: list) -> None:
     """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
     rows_html = []
@@ -686,6 +726,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 <div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>近15K已下跌一段且觸底(&le;25%)、未反彈過半(&le;55%)出現轉陽型態（連2陽K/鎚子/吞噬/貫穿/島型反轉/破底翻）。</div>
 <div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>近15K已上漲一段且觸頂(&ge;75%)、未跌破中軸(&ge;45%)出現轉陰型態（連2陰K/流星/吊人/吞噬/烏雲罩日/島型反轉）。</div>
 <div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；亮燈保留 6T 或至波浪觸及對向極值為止。</div>
+{_pattern_legend_html()}
 </div>""",
         unsafe_allow_html=True,
     )

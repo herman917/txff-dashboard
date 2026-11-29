@@ -281,18 +281,26 @@ def _fmt_short_time(mt: str) -> str:
     return s
 
 
-def _status_icon_cell(status: str, pattern: str) -> str:
-    """回傳表格儲存格用的陰陽狀態圖示 HTML（省略 陽/陰 文字以節省手機寬度）"""
+def _status_icon_cell(status: str, pattern: str, bars: int = None, unit: str = "") -> str:
+    """回傳表格儲存格用的陰陽狀態圖示 HTML（省略 陽/陰 文字以節省手機寬度，附帶已在陽/陰週數或日數）"""
     if status == "陽":
         svg = _pattern_svg(pattern) if pattern else ""
-        if svg:
-            return f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 6px;"><span class="dot-red"></span>{svg}</span>'
-        return '<span class="dot-red" style="display:inline-block;"></span>'
+        icon = (
+            f'<span class="rev-bull rev-taiji-bull" style="margin-top:0;padding:2px 6px;"><span class="dot-red"></span>{svg}</span>'
+            if svg
+            else '<span class="dot-red" style="display:inline-block;"></span>'
+        )
+        cnt = f'<span style="font-size:11.5px;font-weight:800;color:#fda4af;">{bars}{unit}</span>' if bars is not None else ""
+        return f'<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">{icon}{cnt}</div>'
     if status == "陰":
         svg = _pattern_svg(pattern) if pattern else ""
-        if svg:
-            return f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 6px;"><span class="dot-green"></span>{svg}</span>'
-        return '<span class="dot-green" style="display:inline-block;"></span>'
+        icon = (
+            f'<span class="rev-bear rev-taiji-bear" style="margin-top:0;padding:2px 6px;"><span class="dot-green"></span>{svg}</span>'
+            if svg
+            else '<span class="dot-green" style="display:inline-block;"></span>'
+        )
+        cnt = f'<span style="font-size:11.5px;font-weight:800;color:#6ee7b7;">{bars}{unit}</span>' if bars is not None else ""
+        return f'<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;">{icon}{cnt}</div>'
     return '<span class="badge-flat" style="width:auto;padding:2px 6px;font-size:11px;">盤整</span>'
 
 
@@ -342,8 +350,8 @@ with st.expander("🔍 太極選股", expanded=False):
             for r in filtered:
                 chg = r.get("漲跌")
                 p_col = "#fb7185" if (chg is not None and chg > 0) else ("#34d399" if (chg is not None and chg < 0) else "#e2e8f0")
-                wk_html = _status_icon_cell(r["週狀態"], r.get("週型態名", ""))
-                d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""))
+                wk_html = _status_icon_cell(r["週狀態"], r.get("週型態名", ""), r.get("週距今"), "週")
+                d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""), r.get("日距今"), "日")
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
                     f'<td style="padding:6px 6px;white-space:nowrap;">'

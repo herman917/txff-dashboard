@@ -316,7 +316,20 @@ def _render_matrix_component(timeframes: list) -> None:
             f'{badge}{rev_html}'
             f'</div>'
             f'<div class="tf-chart-wrap">'
-            f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;"></div>'
+            f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;">'
+            f'<div class="kline-stage" style="width:100%;height:100%;"></div>'
+            f'<div class="kline-ctrl">'
+            f'<button type="button" class="kline-btn" data-act="zoom-in" title="放大（減少K棒）" aria-label="放大">'
+            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
+            f'</button>'
+            f'<button type="button" class="kline-btn" data-act="zoom-out" title="縮小（增加K棒）" aria-label="縮小">'
+            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
+            f'</button>'
+            f'<button type="button" class="kline-btn" data-act="reset" title="預設（45K）" aria-label="預設">'
+            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
+            f'</button>'
+            f'</div>'
+            f'</div>'
             f'</div>'
             f'</div>'
         )
@@ -390,6 +403,24 @@ def _render_matrix_component(timeframes: list) -> None:
     width: 8px; height: 8px; border-radius: 50%; background: #10b981;
     box-shadow: 0 0 8px #10b981; animation: pulseGlow 1.3s infinite;
   }}
+  .kline-ctrl {{
+    position: absolute; top: 6px; right: 6px; z-index: 10;
+    display: inline-flex; align-items: center; gap: 4px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 2px;
+    backdrop-filter: blur(4px);
+  }}
+  .kline-btn {{
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 22px; padding: 0;
+    border: none; border-radius: 4px;
+    background: transparent; color: #cbd5e1;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+  }}
+  .kline-btn:hover {{ background: #334155; color: #ffffff; }}
+  .kline-btn:active {{ background: #475569; transform: scale(0.94); }}
 </style>
 </head>
 <body>
@@ -415,9 +446,10 @@ def _render_matrix_component(timeframes: list) -> None:
   }}
 
   function drawBox(box, tfKey, count) {{
+    const stage = box.querySelector(".kline-stage");
     const entry = DATA[tfKey];
     if (!entry || !entry.candles || entry.candles.length === 0) {{
-      box.innerHTML = '<div style="font-size:12px;color:#64748b;padding:8px;">無 K 線資料</div>';
+      stage.innerHTML = '<div style="font-size:12px;color:#64748b;padding:8px;">無 K 線資料</div>';
       return;
     }}
     const all = entry.candles;
@@ -485,7 +517,7 @@ def _render_matrix_component(timeframes: list) -> None:
     }});
 
     overlay += `<div style="position:absolute;bottom:4px;right:6px;font-size:10px;font-weight:700;color:rgba(148,163,184,0.75);background:rgba(2,6,23,0.65);padding:1px 5px;border-radius:4px;pointer-events:none;">${{n}}K</div>`;
-    box.innerHTML = `<svg width="100%" height="226" viewBox="0 0 ${{w}} ${{h}}" preserveAspectRatio="none" style="display:block;">${{elems.join("")}}</svg>${{overlay}}`;
+    box.querySelector(".kline-stage").innerHTML = `<svg width="100%" height="226" viewBox="0 0 ${{w}} ${{h}}" preserveAspectRatio="none" style="display:block;">${{elems.join("")}}</svg>${{overlay}}`;
   }}
 
   document.querySelectorAll(".kline-box").forEach(box => {{
@@ -495,7 +527,26 @@ def _render_matrix_component(timeframes: list) -> None:
     const loBound = Math.min(MIN_COUNT, maxLen);
     const hiBound = Math.min(MAX_COUNT, maxLen);
     let count = loadCount(tfKey, maxLen);
+    const applyCount = (next) => {{
+      const clamped = Math.max(loBound, Math.min(hiBound, next));
+      if (clamped !== count) {{
+        count = clamped;
+        saveCount(tfKey, count);
+        drawBox(box, tfKey, count);
+      }}
+    }};
     drawBox(box, tfKey, count);
+
+    box.querySelectorAll(".kline-btn").forEach(btn => {{
+      btn.addEventListener("click", (e) => {{
+        e.stopPropagation();
+        const act = btn.getAttribute("data-act");
+        if (act === "zoom-in") applyCount(Math.min(count - 1, Math.round(count / 1.35)));
+        else if (act === "zoom-out") applyCount(Math.max(count + 1, Math.round(count * 1.35)));
+        else if (act === "reset") applyCount(DEFAULT_COUNT);
+      }});
+      btn.addEventListener("dblclick", (e) => e.stopPropagation());
+    }});
 
     let startDist = 0, startCount = count;
     const getDist = (t1, t2) => Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);

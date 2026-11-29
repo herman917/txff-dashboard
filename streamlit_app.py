@@ -475,6 +475,23 @@ def _pattern_legend_html() -> str:
 
 def _render_matrix_component(timeframes: list) -> None:
     """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
+    tf_status_map = {t["timeframe"]: (t.get("streak") or {}).get("status", "盤整") for t in timeframes}
+    d_st = tf_status_map.get("1d", "盤整")
+    m30_st = tf_status_map.get("30m", "盤整")
+    if d_st == "陽" and m30_st == "陽":
+        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.28)", "rgba(244,63,94,0.65)"
+    elif d_st == "陰" and m30_st == "陰":
+        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線作空", "#10b981", "#34d399", "rgba(5,150,105,0.28)", "rgba(16,185,129,0.65)"
+    else:
+        st_lbl, st_dot, st_fg, st_bg, st_bd = "短線觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.82)", "rgba(248,250,252,0.35)"
+    short_badge_html = (
+        f'<div style="position:absolute;top:6px;left:6px;z-index:9;pointer-events:none;'
+        f'display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;'
+        f'font-size:12px;font-weight:800;background:{st_bg};border:1px solid {st_bd};color:{st_fg};backdrop-filter:blur(4px);">'
+        f'<span style="width:8px;height:8px;border-radius:50%;background:{st_dot};box-shadow:0 0 6px {st_dot};"></span>'
+        f'{st_lbl}（日{d_st}+30{m30_st}）</div>'
+    )
+
     rows_html = []
     chart_payload = {}
     for tf in timeframes:
@@ -519,6 +536,7 @@ def _render_matrix_component(timeframes: list) -> None:
             '</div>'
         )
 
+        in_chart_badge = short_badge_html if tf_key == "30m" else ""
         rows_html.append(
             f'<div class="tf-row tabular">'
             f'<div class="tf-header">'
@@ -527,6 +545,7 @@ def _render_matrix_component(timeframes: list) -> None:
             f'</div>'
             f'<div class="tf-chart-wrap">'
             f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;">'
+            f'{in_chart_badge}'
             f'<div class="kline-stage" style="width:100%;height:100%;"></div>'
             f'</div>'
             f'</div>'
@@ -909,6 +928,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
   <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>
   <div><span style="color:#34d399;font-weight:800;">● 作空（綠燈）：</span>週在【陰】且日在【陰】（日剛轉陰進場，日轉陽平倉）。</div>
   <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
+  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分K圖左上）：</b>日在【陽】且 30分在【陽】→ 短線作多（正2）；日在【陰】且 30分在【陰】→ 短線作空（反1）；不同向則短線觀望。</div>
 </div>
 {_pattern_legend_html()}
 </div>""",

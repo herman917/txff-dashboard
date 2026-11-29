@@ -296,12 +296,10 @@ def _render_matrix_component(timeframes: list) -> None:
         rev_html = ""
         if disp_sig == "bull_reversal" and disp_pat:
             svg_icon = _pattern_svg(disp_pat)
-            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
-            rev_html = f'<div class="rev-bull rev-taiji-bull" style="margin-top:0;"><span class="dot-red"></span>{svg_icon}<span>{pat_label}</span></div>'
+            rev_html = f'<div class="rev-bull rev-taiji-bull" style="margin-top:0;"><span class="dot-red"></span>{svg_icon}</div>'
         elif disp_sig == "bear_reversal" and disp_pat:
             svg_icon = _pattern_svg(disp_pat)
-            pat_label = disp_pat.replace("多頭", "").replace("空頭", "")
-            rev_html = f'<div class="rev-bear rev-taiji-bear" style="margin-top:0;"><span class="dot-green"></span>{svg_icon}<span>{pat_label}</span></div>'
+            rev_html = f'<div class="rev-bear rev-taiji-bear" style="margin-top:0;"><span class="dot-green"></span>{svg_icon}</div>'
 
         chart_payload[tf_key] = {
             "candles": tf.get("mini_candles") or [],
@@ -309,26 +307,29 @@ def _render_matrix_component(timeframes: list) -> None:
             "markers": markers_list,
         }
 
+        ctrl_html = (
+            '<div class="kline-ctrl">'
+            '<button type="button" class="kline-btn" data-act="zoom-in" title="放大（減少K棒）" aria-label="放大">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
+            '</button>'
+            '<button type="button" class="kline-btn" data-act="zoom-out" title="縮小（增加K棒）" aria-label="縮小">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
+            '</button>'
+            '<button type="button" class="kline-btn" data-act="reset" title="預設（45K）" aria-label="預設">'
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
+            '</button>'
+            '</div>'
+        )
+
         rows_html.append(
             f'<div class="tf-row tabular">'
             f'<div class="tf-header">'
             f'<span style="font-size:19px;font-weight:800;color:{tf_color};min-width:44px;">{tf["label"]}</span>'
-            f'{badge}{rev_html}'
+            f'{badge}{rev_html}{ctrl_html}'
             f'</div>'
             f'<div class="tf-chart-wrap">'
             f'<div class="kline-box" data-tf="{tf_key}" style="position:relative;width:100%;height:226px;background:#020617;border:1px solid #1e293b;border-radius:8px;overflow:hidden;touch-action:pan-y;user-select:none;">'
             f'<div class="kline-stage" style="width:100%;height:100%;"></div>'
-            f'<div class="kline-ctrl">'
-            f'<button type="button" class="kline-btn" data-act="zoom-in" title="放大（減少K棒）" aria-label="放大">'
-            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
-            f'</button>'
-            f'<button type="button" class="kline-btn" data-act="zoom-out" title="縮小（增加K棒）" aria-label="縮小">'
-            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>'
-            f'</button>'
-            f'<button type="button" class="kline-btn" data-act="reset" title="預設（45K）" aria-label="預設">'
-            f'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>'
-            f'</button>'
-            f'</div>'
             f'</div>'
             f'</div>'
             f'</div>'
@@ -404,13 +405,12 @@ def _render_matrix_component(timeframes: list) -> None:
     box-shadow: 0 0 8px #10b981; animation: pulseGlow 1.3s infinite;
   }}
   .kline-ctrl {{
-    position: absolute; top: 6px; right: 6px; z-index: 10;
+    margin-left: auto;
     display: inline-flex; align-items: center; gap: 4px;
-    background: rgba(15, 23, 42, 0.85);
+    background: #020617;
     border: 1px solid #334155;
     border-radius: 6px;
     padding: 2px;
-    backdrop-filter: blur(4px);
   }}
   .kline-btn {{
     display: inline-flex; align-items: center; justify-content: center;
@@ -537,7 +537,8 @@ def _render_matrix_component(timeframes: list) -> None:
     }};
     drawBox(box, tfKey, count);
 
-    box.querySelectorAll(".kline-btn").forEach(btn => {{
+    const row = box.closest(".tf-row");
+    (row ? row.querySelectorAll(".kline-btn") : []).forEach(btn => {{
       btn.addEventListener("click", (e) => {{
         e.stopPropagation();
         const act = btn.getAttribute("data-act");

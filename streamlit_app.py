@@ -36,14 +36,14 @@ st.markdown(
       .stCheckbox label, .stCheckbox p {
         color: #f8fafc !important;
       }
-      /* 台指期 / 個股 選項與 太極選股 標題統一放大亮黃色 */
+      /* 台指期 / 個股 選項與 太極選股 標題統一放大白色 */
       div[data-testid="stRadio"] label p,
       div[data-testid="stRadio"] label span,
       div[data-testid="stExpander"] summary p,
       div[data-testid="stExpander"] summary span {
         font-size: 18px !important;
         font-weight: 800 !important;
-        color: #fde047 !important;
+        color: #f8fafc !important;
       }
       div[data-testid="stRadio"] > div[role="radiogroup"] {
         flex-direction: row !important;
@@ -324,7 +324,9 @@ with st.expander("🔍 太極選股", expanded=False):
                 d_html = _status_icon_cell(r["日狀態"], r.get("日型態名", ""))
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
-                    f'<td style="padding:6px 6px;font-weight:700;color:#f8fafc;white-space:nowrap;">{r["代號"]} {r["名稱"]}</td>'
+                    f'<td style="padding:6px 6px;font-weight:700;white-space:nowrap;">'
+                    f'<a href="?pick_stock={r["代號"]}" target="_self" style="color:#38bdf8;text-decoration:none;font-weight:700;">{r["代號"]} {r["名稱"]}</a>'
+                    f'</td>'
                     f'<td style="padding:6px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
                     f'<td style="padding:6px 4px;text-align:center;">{wk_html}</td>'
                     f'<td style="padding:6px 4px;text-align:center;">{d_html}</td>'
@@ -346,6 +348,14 @@ with st.expander("🔍 太極選股", expanded=False):
         else:
             st.info("目前條件下無符合個股。")
 
+# 處理從太極選股點擊個股代號的跳轉
+picked_code = st.query_params.get("pick_stock", "")
+if picked_code:
+    st.session_state["target_choice"] = "STOCK"
+    st.session_state["stock_code"] = str(picked_code).strip().upper()
+    st.session_state["auto_force_stock"] = True
+    st.query_params.clear()
+
 # 頂部控制列
 target_choice = st.radio(
     "監控標的",
@@ -353,8 +363,9 @@ target_choice = st.radio(
     format_func=lambda x: "台指期 (TXFF)" if x == "TXFF" else "個股",
     horizontal=True,
     label_visibility="collapsed",
+    key="target_choice",
 )
-force_clicked = False
+force_clicked = bool(st.session_state.pop("auto_force_stock", False))
 
 stock_code_input = ""
 if target_choice == "STOCK":

@@ -889,7 +889,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         f'<span style="font-size:16px;font-weight:800;color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>'
         '</div>'
         f'<div style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};">'
-        f'<span>☯️ 太極：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>'
+        f'<span>☯️ 太極共振：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>'
         '</div>'
         '</div>'
         '</div>'

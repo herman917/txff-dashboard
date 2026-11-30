@@ -927,13 +927,13 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
   <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
   <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分K圖上方）：</b>日在【陽】且 30分在【陽】→ 短線作多（正2）；日在【陰】且 30分在【陰】→ 短線作空（反1）；不同向則短線觀望。</div>
 </div>
-{_pattern_legend_html()}
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">【理論說明】</b>本系統融合三大經典趨勢交易架構：</div>
+  <div><b style="color:#f8fafc;">理論說明 (融合三大經典趨勢交易架構)：</b></div>
   <div>1. <b>酒田戰法（Steve Nison K線型態）：</b>以鎚子、吞噬、貫穿、烏雲罩日、島型反轉等捕捉轉折點。</div>
   <div>2. <b>三重濾網（Alexander Elder 多週期濾網）：</b>以「週定多空、日找進出」（或日定方向、30分進出），大週期不同向即觀望，濾除逆勢陷阱。</div>
   <div>3. <b>結構突破追蹤（Trend Following）：</b>轉陽後未跌破關鍵低點前持續抱波段，突破轉陰高點或跌破轉陽低點才切換方向。</div>
 </div>
+{_pattern_legend_html()}
 </div>""",
         unsafe_allow_html=True,
     )

@@ -58,7 +58,7 @@ def _action_label(st1: str, st2: str, prefix: str = "") -> str:
         return f"🔴 {prefix}作多"
     if st1 == "陰" and st2 == "陰":
         return f"🟢 {prefix}作空"
-    return f"⚪ {prefix}觀望"
+    return f"{prefix}觀望"
 
 
 def _tf_desc(tf_obj: Dict[str, Any]) -> str:
@@ -167,9 +167,21 @@ def _build_message(
         return line_txt, row_box
 
     def _op_row(label: str, cur_op: str, combo: str, prev_key: str) -> Tuple[str, Dict[str, Any]]:
+        def _clean_op(val: str) -> str:
+            return (
+                val.replace("⚪ ", "")
+                .replace("⚪", "")
+                .replace("🔴 ", "")
+                .replace("🟢 ", "")
+                .replace("短線", "")
+                .strip()
+            )
+
         prev_op = prev_map.get(prev_key)
-        changed = is_switch and bool(prev_op) and prev_op != cur_op
-        prev_note = f"（原：{prev_op}）" if changed else ""
+        clean_prev = _clean_op(prev_op) if prev_op else ""
+        clean_cur = _clean_op(cur_op)
+        changed = is_switch and bool(clean_prev) and clean_prev != clean_cur
+        prev_note = f"（原：{clean_prev}）" if changed else ""
         full_txt = f"{cur_op}（{combo}）{prev_note}"
         col = "#0f172a"
         if changed:
@@ -214,7 +226,7 @@ def _build_message(
         f"{sw_txt}\n"
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
-        f"固定通知：08:45 09:10~13:10 13:45\n"
+        f"定時通知：08:45 09:10~13:10 13:45\n"
         f"陰陽轉換：09:00～13:45 每 15 分檢查通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
@@ -259,7 +271,7 @@ def _build_message(
                     sw_box,
                     sh_box,
                     {"type": "separator"},
-                    {"type": "text", "text": "固定通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "定時通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
                     {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",

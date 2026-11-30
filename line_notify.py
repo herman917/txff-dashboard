@@ -1,9 +1,9 @@
 """
 台股陰陽觀測 - LINE Messaging API 定時推播腳本 (line_notify.py)
 規則：
-1. 盤中 09:00 ~ 13:35（台北時間週一至週五）執行。
+1. 盤中 08:45 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
 2. 若 30分K / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
-3. 若狀態維持不變 -> 每小時推播一次 LIVE（同一小時內剛發過切換通知則不重複）。
+3. 固定時間推播 LIVE：08:50, 09:30, 10:00, 11:00, 12:00, 13:00, 13:45（容許排程延遲 13 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -25,12 +25,26 @@ LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_MULTICAST_URL = "https://api.line.me/v2/bot/message/multicast"
 
 
+FIXED_SLOTS = [(8, 50), (9, 30), (10, 0), (11, 0), (12, 0), (13, 0), (13, 45)]
+
+
 def _is_in_notify_window(now: datetime) -> bool:
-    """台北時間週一至週五 09:00 ~ 13:35"""
+    """台北時間週一至週五 08:45 ~ 13:55（預留排程延遲緩衝）"""
     if now.weekday() >= 5:
         return False
     hhmm = now.hour * 100 + now.minute
-    return 900 <= hhmm <= 1335
+    return 845 <= hhmm <= 1355
+
+
+def _match_fixed_slot(now: datetime) -> Optional[str]:
+    """若目前時間落在任一固定通知時段 [slot, slot + 13m] 內，回傳該時段 ID"""
+    today = now.strftime("%Y-%m-%d")
+    cur_mins = now.hour * 60 + now.minute
+    for sh, sm in FIXED_SLOTS:
+        slot_mins = sh * 60 + sm
+        if 0 <= (cur_mins - slot_mins) <= 13:
+            return f"{today} {sh:02d}:{sm:02d}"
+    return None
 
 
 def _action_label(st1: str, st2: str, prefix: str = "") -> str:
@@ -94,6 +108,10 @@ def _build_message(snapshot: Dict[str, Any], event_tag: str, now: datetime) -> D
 
     sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
     text = (
+        f"通知時間\n"
+        f"固定通知時間: 0850, 09:30, 10:00, 11:00, 12:00, 13:00, 13:45\n"
+        f"陰陽改變通知: 每15分鐘檢查陰陽狀態, 若有改變即通知\n"
+        f"━━━━━━━━━━\n"
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
         f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)\n"
@@ -139,8 +157,9 @@ def main() -> None:
     state_path = Path(os.getenv("LINE_STATE_FILE", ".line_notify_state.json"))
     prev = _load_state(state_path)
     prev_sig: Optional[str] = prev.get("last_sig")
-    prev_hour: Optional[str] = prev.get("last_hour_sent")
-    cur_hour = now.strftime("%Y-%m-%d %H")
+    today_prefix = now.strftime("%Y-%m-%d")
+    sent_slots = [s for s in (prev.get("sent_slots") or []) if s.startswith(today_prefix)]
+    matched_slot = _match_fixed_slot(now)
 
     snapshot = asyncio.run(_fetch_board_snapshot())
     # 先組出 sig 判斷是否為狀態切換
@@ -150,14 +169,17 @@ def main() -> None:
     if prev_sig is None or sig != prev_sig:
         event_tag = "🔔【狀態切換】"
         should_send = True
-    elif cur_hour != prev_hour or force:
+    elif matched_slot and matched_slot not in sent_slots:
+        event_tag = "📡【LIVE】"
+        should_send = True
+    elif force:
         event_tag = "📡【LIVE】"
         should_send = True
     else:
         should_send = False
 
     if not should_send and not args.dry_run:
-        print(f"[SKIP] 狀態未變且本小時 ({cur_hour}) 已發送 LIVE")
+        print(f"[SKIP] 狀態未變且非待發固定時段 ({now.strftime('%H:%M')})")
         return
 
     msg = _build_message(snapshot, event_tag if should_send else "📡【LIVE】", now)
@@ -172,7 +194,9 @@ def main() -> None:
         raise RuntimeError("請設定環境變數 LINE_CHANNEL_ACCESS_TOKEN 與 LINE_TARGET_ID")
 
     _send_line_push(token, target_id, msg["text"])
-    _save_state(state_path, {"last_sig": sig, "last_hour_sent": cur_hour, "updated_at": now.isoformat()})
+    if matched_slot and matched_slot not in sent_slots:
+        sent_slots.append(matched_slot)
+    _save_state(state_path, {"last_sig": sig, "sent_slots": sent_slots, "updated_at": now.isoformat()})
     print(f"[SENT] {event_tag} -> {target_id}")
 
 

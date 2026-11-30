@@ -871,6 +871,13 @@ def _render_matrix_component(timeframes: list) -> None:
     }}
     const all = entry.candles;
     const total = all.length;
+    const ma20 = new Array(total).fill(null);
+    let sum20 = 0;
+    for (let i = 0; i < total; i++) {{
+      sum20 += all[i].c;
+      if (i >= 20) sum20 -= all[i - 20].c;
+      if (i >= 19) ma20[i] = sum20 / 20;
+    }}
     const start = Math.max(0, total - count);
     const vis = all.slice(start);
     const n = vis.length;
@@ -879,6 +886,11 @@ def _render_matrix_component(timeframes: list) -> None:
     for (let i = 0; i < n; i++) {{
       if (vis[i].h > hi) hi = vis[i].h;
       if (vis[i].l < lo) lo = vis[i].l;
+      const mVal = ma20[start + i];
+      if (mVal !== null) {{
+        if (mVal > hi) hi = mVal;
+        if (mVal < lo) lo = mVal;
+      }}
     }}
     const span = Math.max(hi - lo, 0.01);
     const yOf = (p) => padTop + ((hi - p) / span) * (h - padTop - padBot);
@@ -898,6 +910,17 @@ def _render_matrix_component(timeframes: list) -> None:
       const bh = Math.max(Math.abs(yc - yo), 2);
       elems.push(`<line x1="${{cx.toFixed(1)}}" y1="${{yh.toFixed(1)}}" x2="${{cx.toFixed(1)}}" y2="${{yl.toFixed(1)}}" stroke="${{col}}" stroke-width="1.2" opacity="${{op}}"/>`);
       elems.push(`<rect x="${{(cx - barW / 2).toFixed(1)}}" y="${{top.toFixed(1)}}" width="${{barW.toFixed(1)}}" height="${{bh.toFixed(1)}}" rx="0.6" fill="${{col}}" opacity="${{op}}"/>`);
+    }}
+
+    const maPts = [];
+    for (let i = 0; i < n; i++) {{
+      const mVal = ma20[start + i];
+      if (mVal !== null) {{
+        maPts.push(`${{coords[i].toFixed(1)}},${{yOf(mVal).toFixed(1)}}`);
+      }}
+    }}
+    if (maPts.length >= 2) {{
+      elems.push(`<polyline points="${{maPts.join(" ")}}" fill="none" stroke="#a855f7" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>`);
     }}
 
     const markers = [];

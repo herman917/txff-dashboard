@@ -3,7 +3,7 @@
 規則：
 1. 盤中 08:45 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
 2. 若 30分K / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
-3. 固定時間推播 LIVE：08:50, 09:30, 10:00, 11:00, 12:00, 13:00, 13:45（容許排程延遲 13 分鐘內補發，同一時段不重複）。
+3. 固定時間推播 LIVE：08:45, 09:10, 10:10, 11:10, 12:10, 13:10, 13:45（容許排程延遲 13 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -25,7 +25,7 @@ LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_MULTICAST_URL = "https://api.line.me/v2/bot/message/multicast"
 
 
-FIXED_SLOTS = [(8, 50), (9, 30), (10, 0), (11, 0), (12, 0), (13, 0), (13, 45)]
+FIXED_SLOTS = [(8, 45), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10), (13, 45)]
 
 
 def _is_in_notify_window(now: datetime) -> bool:
@@ -108,20 +108,20 @@ def _build_message(snapshot: Dict[str, Any], event_tag: str, now: datetime) -> D
 
     sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
     text = (
-        f"通知時間\n"
-        f"固定通知時間: 0850, 09:30, 10:00, 11:00, 12:00, 13:00, 13:45\n"
-        f"陰陽改變通知: 每15分鐘檢查陰陽狀態, 若有改變即通知\n"
-        f"━━━━━━━━━━\n"
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
         f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)\n"
         f"━━━━━━━━━━\n"
         f"週K：{_tf_desc(tf_wk)}\n"
         f"日K：{_tf_desc(tf_1d)}\n"
-        f"30分：{_tf_desc(tf_30)}\n"
+        f"30分K：{_tf_desc(tf_30)}\n"
         f"━━━━━━━━━━\n"
         f"波段：{swing_op}（週{wk_st}+日{d_st}）\n"
-        f"短線：{short_op}（日{d_st}+30{m30_st}）"
+        f"短線：{short_op}（日{d_st}+30分{m30_st}）\n"
+        f"━━━━━━━━━━\n"
+        f"太極陰陽網站：https://txff-dashboard.streamlit.app/\n"
+        f"固定通知：08:45、09:10、10:10、11:10、12:10、13:10、13:45\n"
+        f"排程觸發：09:00～13:45 每 15 分鐘檢查陰陽，若有改變即時通知"
     )
     return {"sig": sig, "text": text}
 

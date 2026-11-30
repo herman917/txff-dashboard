@@ -12,7 +12,7 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -88,7 +88,12 @@ async def _fetch_board_snapshot() -> Dict[str, Any]:
     return {"quote": quote, "timeframes": tfs, "resonance": res}
 
 
-def _build_message(snapshot: Dict[str, Any], event_tag: str, now: datetime) -> Dict[str, Any]:
+def _build_message(
+    snapshot: Dict[str, Any],
+    event_tag: str,
+    now: datetime,
+    prev_states: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
     quote = snapshot["quote"]
     tf_map = {t["timeframe"]: t for t in snapshot["timeframes"]}
     tf_wk = tf_map.get("1wk", {})
@@ -106,27 +111,115 @@ def _build_message(snapshot: Dict[str, Any], event_tag: str, now: datetime) -> D
     chg_pct = quote.get("change_pct") or 0.0
     sign = "+" if chg > 0 else ""
 
+    prev_map = prev_states or {}
+    is_switch = "陰陽轉換" in event_tag
+
+    def _tf_line(label: str, tf_key: str, tf_obj: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+        cur_st = (tf_obj.get("streak") or {}).get("status", "盤整")
+        prev_st = prev_map.get(tf_key)
+        changed = is_switch and bool(prev_st) and prev_st != cur_st
+        desc = _tf_desc(tf_obj)
+        prev_note = f"（原：{prev_st}）" if changed else ""
+        line_txt = f"{label}：{desc}{prev_note}"
+
+        color = "#1e293b"
+        weight = "regular"
+        if changed:
+            weight = "bold"
+            if cur_st == "陽":
+                color = "#dc2626"
+            elif cur_st == "陰":
+                color = "#059669"
+        row_box = {
+            "type": "text",
+            "text": line_txt,
+            "size": "sm",
+            "color": color,
+            "weight": weight,
+            "wrap": True,
+        }
+        return line_txt, row_box
+
+    wk_txt, wk_box = _tf_line("週K", "1wk", tf_wk)
+    d_txt, d_box = _tf_line("日K", "1d", tf_1d)
+    m30_txt, m30_box = _tf_line("30分K", "30m", tf_30)
+
     sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
     text = (
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
         f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)\n"
         f"━━━━━━━━━━\n"
-        f"週K：{_tf_desc(tf_wk)}\n"
-        f"日K：{_tf_desc(tf_1d)}\n"
-        f"30分K：{_tf_desc(tf_30)}\n"
+        f"{wk_txt}\n"
+        f"{d_txt}\n"
+        f"{m30_txt}\n"
         f"━━━━━━━━━━\n"
         f"波段：{swing_op}（週{wk_st}+日{d_st}）\n"
         f"短線：{short_op}（日{d_st}+30分{m30_st}）\n"
         f"━━━━━━━━━━\n"
-        f"太極陰陽網站：https://txff-dashboard.streamlit.app/\n"
-        f"固定通知：08:45、09:10、10:10、11:10、12:10、13:10、13:45\n"
-        f"排程觸發：09:00～13:45 每 15 分鐘檢查陰陽，若有改變即時通知"
+        f"固定通知：08:45 09:10~13:10 13:45\n"
+        f"陰陽轉換：09:00～13:45 每 15 分鐘檢查即時通知\n"
+        f"太極陰陽網站：https://txff-dashboard.streamlit.app/"
     )
-    return {"sig": sig, "text": text}
+
+    price_col = "#dc2626" if chg > 0 else ("#059669" if chg < 0 else "#1e293b")
+    header_col = "#b91c1c" if is_switch else "#0f172a"
+    flex_msg = {
+        "type": "flex",
+        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st}",
+        "contents": {
+            "type": "bubble",
+            "size": "kilo",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": header_col,
+                "paddingAll": "12px",
+                "contents": [
+                    {"type": "text", "text": f"{event_tag} 台股陰陽波段觀測", "color": "#ffffff", "weight": "bold", "size": "sm"},
+                    {"type": "text", "text": f"時間：{now.strftime('%m/%d %H:%M')}", "color": "#cbd5e1", "size": "xs", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "spacing": "sm",
+                "paddingAll": "12px",
+                "contents": [
+                    {
+                        "type": "text",
+                        "text": f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)",
+                        "weight": "bold",
+                        "size": "md",
+                        "color": price_col,
+                    },
+                    {"type": "separator"},
+                    wk_box,
+                    d_box,
+                    m30_box,
+                    {"type": "separator"},
+                    {"type": "text", "text": f"波段：{swing_op}（週{wk_st}+日{d_st}）", "size": "sm", "weight": "bold", "color": "#0f172a", "wrap": True},
+                    {"type": "text", "text": f"短線：{short_op}（日{d_st}+30分{m30_st}）", "size": "sm", "weight": "bold", "color": "#0f172a", "wrap": True},
+                    {"type": "separator"},
+                    {"type": "text", "text": "固定通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分鐘檢查即時通知", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {
+                        "type": "text",
+                        "text": "太極陰陽網站：https://txff-dashboard.streamlit.app/",
+                        "size": "xs",
+                        "color": "#2563eb",
+                        "weight": "bold",
+                        "wrap": True,
+                        "action": {"type": "uri", "label": "開啟看板", "uri": "https://txff-dashboard.streamlit.app/"},
+                    },
+                ],
+            },
+        },
+    }
+    return {"sig": sig, "text": text, "message": flex_msg}
 
 
-def _send_line_push(token: str, target_id: str, text: str) -> None:
+def _send_line_push(token: str, target_id: str, message_obj: Dict[str, Any]) -> None:
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
@@ -134,10 +227,10 @@ def _send_line_push(token: str, target_id: str, text: str) -> None:
     targets = [t.strip() for t in target_id.split(",") if t.strip()]
     if len(targets) > 1:
         url = LINE_MULTICAST_URL
-        payload = {"to": targets, "messages": [{"type": "text", "text": text}]}
+        payload = {"to": targets, "messages": [message_obj]}
     else:
         url = LINE_PUSH_URL
-        payload = {"to": targets[0], "messages": [{"type": "text", "text": text}]}
+        payload = {"to": targets[0], "messages": [message_obj]}
     resp = httpx.post(url, headers=headers, json=payload, timeout=15.0)
     resp.raise_for_status()
 
@@ -161,19 +254,25 @@ def main() -> None:
     sent_slots = [s for s in (prev.get("sent_slots") or []) if s.startswith(today_prefix)]
     matched_slot = _match_fixed_slot(now)
 
+    prev_states: Dict[str, str] = {}
+    if prev_sig:
+        parts = prev_sig.split("|")
+        if len(parts) >= 3:
+            prev_states = {"1wk": parts[0], "1d": parts[1], "30m": parts[2]}
+
     snapshot = asyncio.run(_fetch_board_snapshot())
     # 先組出 sig 判斷是否為狀態切換
-    probe = _build_message(snapshot, "🔔", now)
+    probe = _build_message(snapshot, "🔔【陰陽轉換】", now, prev_states=prev_states)
     sig = probe["sig"]
 
     if prev_sig is None or sig != prev_sig:
-        event_tag = "🔔【狀態切換】"
+        event_tag = "🔔【陰陽轉換】"
         should_send = True
     elif matched_slot and matched_slot not in sent_slots:
-        event_tag = "📡【LIVE】"
+        event_tag = "📡【定時通知】"
         should_send = True
     elif force:
-        event_tag = "📡【LIVE】"
+        event_tag = "📡【定時通知】"
         should_send = True
     else:
         should_send = False
@@ -182,7 +281,7 @@ def main() -> None:
         print(f"[SKIP] 狀態未變且非待發固定時段 ({now.strftime('%H:%M')})")
         return
 
-    msg = _build_message(snapshot, event_tag if should_send else "📡【LIVE】", now)
+    msg = _build_message(snapshot, event_tag if should_send else "📡【定時通知】", now, prev_states=prev_states)
     if args.dry_run:
         print("--- DRY RUN ---")
         print(msg["text"])
@@ -193,7 +292,7 @@ def main() -> None:
     if not token or not target_id:
         raise RuntimeError("請設定環境變數 LINE_CHANNEL_ACCESS_TOKEN 與 LINE_TARGET_ID")
 
-    _send_line_push(token, target_id, msg["text"])
+    _send_line_push(token, target_id, msg["message"])
     if matched_slot and matched_slot not in sent_slots:
         sent_slots.append(matched_slot)
     _save_state(state_path, {"last_sig": sig, "sent_slots": sent_slots, "updated_at": now.isoformat()})

@@ -151,7 +151,13 @@ def _build_message(
             "type": "box",
             "layout": "horizontal",
             "contents": [
-                {"type": "text", "text": f"{label}：", "size": "sm", "color": "#475569", "flex": 0, "width": "58px"},
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "width": "58px",
+                    "flex": 0,
+                    "contents": [{"type": "text", "text": f"{label}：", "size": "sm", "color": "#475569"}],
+                },
                 {"type": "text", "text": f"{desc}{prev_note}", "size": "sm", "color": color, "weight": weight, "wrap": True, "flex": 1},
             ],
         }
@@ -246,7 +252,8 @@ def _send_line_push(token: str, target_id: str, message_obj: Dict[str, Any]) -> 
         url = LINE_PUSH_URL
         payload = {"to": targets[0], "messages": [message_obj]}
     resp = httpx.post(url, headers=headers, json=payload, timeout=15.0)
-    resp.raise_for_status()
+    if resp.status_code >= 400:
+        raise RuntimeError(f"LINE API {resp.status_code}: {resp.text}")
 
 
 def main() -> None:

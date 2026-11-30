@@ -124,6 +124,9 @@ def _build_message(
     m30_st = (tf_30.get("streak") or {}).get("status", "盤整")
     m15_st = (tf_15.get("streak") or {}).get("status", "盤整")
 
+    swing_op = _action_label(wk_st, d_st)
+    short_op = _action_label(d_st, m30_st, "短線")
+
     chg = quote.get("change") or 0.0
     chg_pct = quote.get("change_pct") or 0.0
     sign = "+" if chg > 0 else ""
@@ -163,12 +166,41 @@ def _build_message(
         }
         return line_txt, row_box
 
+    def _op_row(label: str, cur_op: str, combo: str, prev_key: str) -> Tuple[str, Dict[str, Any]]:
+        prev_op = prev_map.get(prev_key)
+        changed = is_switch and bool(prev_op) and prev_op != cur_op
+        prev_note = f"（原：{prev_op}）" if changed else ""
+        full_txt = f"{cur_op}（{combo}）{prev_note}"
+        col = "#0f172a"
+        if changed:
+            if "作多" in cur_op:
+                col = "#dc2626"
+            elif "作空" in cur_op:
+                col = "#059669"
+        box = {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+                {
+                    "type": "box",
+                    "layout": "vertical",
+                    "width": "58px",
+                    "flex": 0,
+                    "contents": [{"type": "text", "text": f"{label}：", "size": "sm", "weight": "bold", "color": "#0f172a"}],
+                },
+                {"type": "text", "text": full_txt, "size": "sm", "weight": "bold", "color": col, "wrap": True, "flex": 1},
+            ],
+        }
+        return f"{label}：{full_txt}", box
+
     wk_txt, wk_box = _tf_line("週K", "1wk", tf_wk)
     d_txt, d_box = _tf_line("日K", "1d", tf_1d)
     m30_txt, m30_box = _tf_line("30分K", "30m", tf_30)
     m15_txt, m15_box = _tf_line("15分K", "15m", tf_15)
+    sw_txt, sw_box = _op_row("波段", swing_op, f"週{wk_st}+日{d_st}", "swing")
+    sh_txt, sh_box = _op_row("短線", short_op, f"日{d_st}+30分{m30_st}", "short")
 
-    sig = f"{wk_st}|{d_st}|{m30_st}|{m15_st}"
+    sig = f"{wk_st}|{d_st}|{m30_st}|{m15_st}|{swing_op}|{short_op}"
     text = (
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
@@ -178,6 +210,9 @@ def _build_message(
         f"{d_txt}\n"
         f"{m30_txt}\n"
         f"{m15_txt}\n"
+        f"━━━━━━━━━━\n"
+        f"{sw_txt}\n"
+        f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
         f"固定通知：08:45 09:10~13:10 13:45\n"
         f"陰陽轉換：09:00～13:45 每 15 分鐘檢查通知\n"
@@ -220,6 +255,9 @@ def _build_message(
                     d_box,
                     m30_box,
                     m15_box,
+                    {"type": "separator"},
+                    sw_box,
+                    sh_box,
                     {"type": "separator"},
                     {"type": "text", "text": "固定通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
                     {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分鐘檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
@@ -282,6 +320,9 @@ def main() -> None:
             prev_states = {"1wk": parts[0], "1d": parts[1], "30m": parts[2]}
         if len(parts) >= 4 and parts[3] in ("陽", "陰", "盤整"):
             prev_states["15m"] = parts[3]
+        if len(parts) >= 6:
+            prev_states["swing"] = parts[4]
+            prev_states["short"] = parts[5]
 
     snapshot = asyncio.run(_fetch_board_snapshot())
     # 先組出 sig 判斷是否為狀態切換

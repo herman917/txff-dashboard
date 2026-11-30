@@ -920,7 +920,7 @@ def _render_matrix_component(timeframes: list) -> None:
       }}
     }}
     if (maPts.length >= 2) {{
-      elems.push(`<polyline points="${{maPts.join(" ")}}" fill="none" stroke="#a855f7" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>`);
+      elems.push(`<polyline points="${{maPts.join(" ")}}" fill="none" stroke="#a855f7" stroke-width="0.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" opacity="0.92"/>`);
     }}
 
     const markers = [];

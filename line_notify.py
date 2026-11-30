@@ -1,9 +1,9 @@
 """
 台股陰陽觀測 - LINE Messaging API 定時推播腳本 (line_notify.py)
 規則：
-1. 盤中 08:45 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
-2. 若 30分K / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
-3. 固定時間推播 LIVE：08:45, 09:10, 10:10, 11:10, 12:10, 13:10, 13:45（容許排程延遲 13 分鐘內補發，同一時段不重複）。
+1. 盤中 09:00 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
+2. 若 30分 / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
+3. 定時推播 LIVE：09:10, 11:10, 13:20（容許排程延遲 13 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -19,9 +19,6 @@ import httpx
 
 from crawler import TaiexMarketService
 from indicators import (
-    _is_candle_completed,
-    _run_wave_state_machine,
-    calculate_candle_streak,
     evaluate_all_timeframes,
     evaluate_taiji_resonance,
 )
@@ -31,15 +28,15 @@ LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_MULTICAST_URL = "https://api.line.me/v2/bot/message/multicast"
 
 
-FIXED_SLOTS = [(8, 45), (9, 10), (10, 10), (11, 10), (12, 10), (13, 10), (13, 45)]
+FIXED_SLOTS = [(9, 10), (11, 10), (13, 20)]
 
 
 def _is_in_notify_window(now: datetime) -> bool:
-    """台北時間週一至週五 08:45 ~ 13:55（預留排程延遲緩衝）"""
+    """台北時間週一至週五 09:00 ~ 13:55（預留排程延遲緩衝）"""
     if now.weekday() >= 5:
         return False
     hhmm = now.hour * 100 + now.minute
-    return 845 <= hhmm <= 1355
+    return 900 <= hhmm <= 1355
 
 
 def _match_fixed_slot(now: datetime) -> Optional[str]:
@@ -92,16 +89,6 @@ async def _fetch_board_snapshot() -> Dict[str, Any]:
     tfs = evaluate_all_timeframes(snap["candles_by_tf"], quote["price"])
 
     # 額外計算 15分K 陰陽狀態供 LINE 推播使用
-    c15 = snap["candles_by_tf"].get("15m", [])
-    conf15 = c15[:-1] if (c15 and not _is_candle_completed(c15[-1]["timestamp"], "15m")) else c15
-    st15 = calculate_candle_streak(conf15, threshold=0.004)
-    _, fw15, tr15 = _run_wave_state_machine(conf15, threshold=0.004)
-    markers15 = [
-        {"pattern": tr["pattern"], "invalidated": (fw15 == 0 or idx < len(tr15) - 1)}
-        for idx, tr in enumerate(tr15)
-    ]
-    tfs.append({"timeframe": "15m", "label": "15分", "streak": st15, "chart_markers": markers15, "reversal": {}})
-
     res = evaluate_taiji_resonance(tfs)
     return {"quote": quote, "timeframes": tfs, "resonance": res}
 
@@ -117,12 +104,10 @@ def _build_message(
     tf_wk = tf_map.get("1wk", {})
     tf_1d = tf_map.get("1d", {})
     tf_30 = tf_map.get("30m", {})
-    tf_15 = tf_map.get("15m", {})
 
     wk_st = (tf_wk.get("streak") or {}).get("status", "盤整")
     d_st = (tf_1d.get("streak") or {}).get("status", "盤整")
     m30_st = (tf_30.get("streak") or {}).get("status", "盤整")
-    m15_st = (tf_15.get("streak") or {}).get("status", "盤整")
 
     swing_op = _action_label(wk_st, d_st)
     short_op = _action_label(d_st, m30_st)
@@ -208,11 +193,10 @@ def _build_message(
     wk_txt, wk_box = _tf_line("週", "1wk", tf_wk)
     d_txt, d_box = _tf_line("日", "1d", tf_1d)
     m30_txt, m30_box = _tf_line("30分", "30m", tf_30)
-    m15_txt, m15_box = _tf_line("15分", "15m", tf_15)
     sw_txt, sw_box = _op_row("波段", swing_op, f"週{wk_st}+日{d_st}", "swing")
     sh_txt, sh_box = _op_row("短線", short_op, f"日{d_st}+30{m30_st}", "short")
 
-    sig = f"{wk_st}|{d_st}|{m30_st}|{m15_st}|{swing_op}|{short_op}"
+    sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
     text = (
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
@@ -221,12 +205,11 @@ def _build_message(
         f"{wk_txt}\n"
         f"{d_txt}\n"
         f"{m30_txt}\n"
-        f"{m15_txt}\n"
         f"━━━━━━━━━━\n"
         f"{sw_txt}\n"
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
-        f"定時通知：08:45 09:10~13:10 13:45\n"
+        f"定時通知：09:10 11:10 13:20\n"
         f"陰陽轉換：09:00～13:45 每 15 分檢查通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
@@ -235,7 +218,7 @@ def _build_message(
     header_col = "#b91c1c" if is_switch else "#0f172a"
     flex_msg = {
         "type": "flex",
-        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st} 15分{m15_st}",
+        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st}",
         "contents": {
             "type": "bubble",
             "size": "kilo",
@@ -266,12 +249,11 @@ def _build_message(
                     wk_box,
                     d_box,
                     m30_box,
-                    m15_box,
                     {"type": "separator"},
                     sw_box,
                     sh_box,
                     {"type": "separator"},
-                    {"type": "text", "text": "定時通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "定時通知：09:10 11:10 13:20", "size": "xxs", "color": "#64748b", "wrap": True},
                     {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",
@@ -330,9 +312,10 @@ def main() -> None:
         parts = prev_sig.split("|")
         if len(parts) >= 3:
             prev_states = {"1wk": parts[0], "1d": parts[1], "30m": parts[2]}
-        if len(parts) >= 4 and parts[3] in ("陽", "陰", "盤整"):
-            prev_states["15m"] = parts[3]
-        if len(parts) >= 6:
+        if len(parts) == 5:
+            prev_states["swing"] = parts[3]
+            prev_states["short"] = parts[4]
+        elif len(parts) >= 6:
             prev_states["swing"] = parts[4]
             prev_states["short"] = parts[5]
 

@@ -1,0 +1,41 @@
+name: LINE 陰陽觀測推播
+
+on:
+  schedule:
+    # 台北時間週一至週五 09:00 ~ 13:35 每 15 分鐘檢查一次 (UTC 01:00 ~ 05:45)
+    - cron: '*/15 1-5 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      force_send:
+        description: '忽略時段與防重複限制，強制發送一則測試'
+        required: false
+        default: 'false'
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore notify state
+        uses: actions/cache@v4
+        id: state-cache
+        with:
+          path: .line_notify_state.json
+          key: line-state-${{ github.run_id }}
+          restore-keys: |
+            line-state-
+
+      - name: Run LINE notifier
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_TARGET_ID: ${{ secrets.LINE_TARGET_ID }}
+          FORCE_SEND: ${{ github.event.inputs.force_send == 'true' && '1' || '0' }}
+        run: python line_notify.py

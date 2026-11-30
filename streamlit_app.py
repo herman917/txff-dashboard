@@ -915,11 +915,11 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     # 2. 多週期看板（30分 / 日 / 週）
     _render_matrix_component(timeframes)
     st.markdown(
-        f"""<div style="margin-top:10px;padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
-<div><b style="color:#f8fafc;">資料來源：</b>{quote['source']} ｜ <b style="color:#f8fafc;">陰陽狀態：</b>太極波段延續（轉陽後維持【陽】、轉陰後維持【陰】，單根反彈/回檔不改趨勢）。</div>
-<div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>近15K已下跌一段且觸底(&le;25%)、未反彈過半(&le;55%)出現轉陽型態（連2陽K/鎚子/吞噬/貫穿/島型反轉/破底翻）。</div>
-<div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>近15K已上漲一段且觸頂(&ge;75%)、未跌破中軸(&ge;45%)出現轉陰型態（連2陰K/流星/吊人/吞噬/烏雲罩日/島型反轉）。</div>
-<div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；亮燈保留 6T 或至波浪觸及對向極值為止。</div>
+        """<div style="margin-top:10px;padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
+<div><b style="color:#f8fafc;">陰陽狀態：</b>太極波段延續（轉陽後維持【陽】、轉陰後維持【陰】，若新轉向振幅未達閾值則歸為【盤整】）。</div>
+<div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>觸發轉陽型態（連2陽K/突破轉陰高點/鎚子/吞噬/貫穿/島型反轉/破底翻），其中連2陽K須收盤高於前根收盤價（防假陽）。</div>
+<div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>觸發轉陰型態（連2陰K/跌破轉陽低點/流星/吊人/吞噬/烏雲罩日/島型反轉/假突破翻黑），其中連2陰K須收盤低於前根收盤價（防假陰）。</div>
+<div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；轉折過濾閾值為 30分 0.6% / 日 3.0% / 週 4.0%，亮燈持續至反向轉折或進入盤整為止。</div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
   <div><b style="color:#f8fafc;">操作策略建議（週線濾網）：</b></div>
   <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>

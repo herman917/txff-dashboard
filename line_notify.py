@@ -18,7 +18,13 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from crawler import TaiexMarketService
-from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
+from indicators import (
+    _is_candle_completed,
+    _run_wave_state_machine,
+    calculate_candle_streak,
+    evaluate_all_timeframes,
+    evaluate_taiji_resonance,
+)
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
@@ -84,6 +90,18 @@ async def _fetch_board_snapshot() -> Dict[str, Any]:
     snap = await svc.get_snapshot()
     quote = snap["quote"]
     tfs = evaluate_all_timeframes(snap["candles_by_tf"], quote["price"])
+
+    # 額外計算 15分K 陰陽狀態供 LINE 推播使用
+    c15 = snap["candles_by_tf"].get("15m", [])
+    conf15 = c15[:-1] if (c15 and not _is_candle_completed(c15[-1]["timestamp"], "15m")) else c15
+    st15 = calculate_candle_streak(conf15, threshold=0.004)
+    _, fw15, tr15 = _run_wave_state_machine(conf15, threshold=0.004)
+    markers15 = [
+        {"pattern": tr["pattern"], "invalidated": (fw15 == 0 or idx < len(tr15) - 1)}
+        for idx, tr in enumerate(tr15)
+    ]
+    tfs.append({"timeframe": "15m", "label": "15分", "streak": st15, "chart_markers": markers15, "reversal": {}})
+
     res = evaluate_taiji_resonance(tfs)
     return {"quote": quote, "timeframes": tfs, "resonance": res}
 
@@ -99,13 +117,12 @@ def _build_message(
     tf_wk = tf_map.get("1wk", {})
     tf_1d = tf_map.get("1d", {})
     tf_30 = tf_map.get("30m", {})
+    tf_15 = tf_map.get("15m", {})
 
     wk_st = (tf_wk.get("streak") or {}).get("status", "盤整")
     d_st = (tf_1d.get("streak") or {}).get("status", "盤整")
     m30_st = (tf_30.get("streak") or {}).get("status", "盤整")
-
-    swing_op = _action_label(wk_st, d_st)
-    short_op = _action_label(d_st, m30_st, "短線")
+    m15_st = (tf_15.get("streak") or {}).get("status", "盤整")
 
     chg = quote.get("change") or 0.0
     chg_pct = quote.get("change_pct") or 0.0
@@ -131,20 +148,21 @@ def _build_message(
             elif cur_st == "陰":
                 color = "#059669"
         row_box = {
-            "type": "text",
-            "text": line_txt,
-            "size": "sm",
-            "color": color,
-            "weight": weight,
-            "wrap": True,
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+                {"type": "text", "text": f"{label}：", "size": "sm", "color": "#475569", "flex": 0, "width": "58px"},
+                {"type": "text", "text": f"{desc}{prev_note}", "size": "sm", "color": color, "weight": weight, "wrap": True, "flex": 1},
+            ],
         }
         return line_txt, row_box
 
     wk_txt, wk_box = _tf_line("週K", "1wk", tf_wk)
     d_txt, d_box = _tf_line("日K", "1d", tf_1d)
     m30_txt, m30_box = _tf_line("30分K", "30m", tf_30)
+    m15_txt, m15_box = _tf_line("15分K", "15m", tf_15)
 
-    sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
+    sig = f"{wk_st}|{d_st}|{m30_st}|{m15_st}"
     text = (
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
@@ -153,20 +171,18 @@ def _build_message(
         f"{wk_txt}\n"
         f"{d_txt}\n"
         f"{m30_txt}\n"
-        f"━━━━━━━━━━\n"
-        f"波段：{swing_op}（週{wk_st}+日{d_st}）\n"
-        f"短線：{short_op}（日{d_st}+30分{m30_st}）\n"
+        f"{m15_txt}\n"
         f"━━━━━━━━━━\n"
         f"固定通知：08:45 09:10~13:10 13:45\n"
-        f"陰陽轉換：09:00～13:45 每 15 分鐘檢查即時通知\n"
-        f"太極陰陽網站：https://txff-dashboard.streamlit.app/"
+        f"陰陽轉換：09:00～13:45 每 15 分鐘檢查通知\n"
+        f"https://txff-dashboard.streamlit.app/"
     )
 
     price_col = "#dc2626" if chg > 0 else ("#059669" if chg < 0 else "#1e293b")
     header_col = "#b91c1c" if is_switch else "#0f172a"
     flex_msg = {
         "type": "flex",
-        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st}",
+        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st} 15分{m15_st}",
         "contents": {
             "type": "bubble",
             "size": "kilo",
@@ -197,15 +213,13 @@ def _build_message(
                     wk_box,
                     d_box,
                     m30_box,
-                    {"type": "separator"},
-                    {"type": "text", "text": f"波段：{swing_op}（週{wk_st}+日{d_st}）", "size": "sm", "weight": "bold", "color": "#0f172a", "wrap": True},
-                    {"type": "text", "text": f"短線：{short_op}（日{d_st}+30分{m30_st}）", "size": "sm", "weight": "bold", "color": "#0f172a", "wrap": True},
+                    m15_box,
                     {"type": "separator"},
                     {"type": "text", "text": "固定通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
-                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分鐘檢查即時通知", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分鐘檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",
-                        "text": "太極陰陽網站：https://txff-dashboard.streamlit.app/",
+                        "text": "https://txff-dashboard.streamlit.app/",
                         "size": "xs",
                         "color": "#2563eb",
                         "weight": "bold",
@@ -259,6 +273,8 @@ def main() -> None:
         parts = prev_sig.split("|")
         if len(parts) >= 3:
             prev_states = {"1wk": parts[0], "1d": parts[1], "30m": parts[2]}
+        if len(parts) >= 4 and parts[3] in ("陽", "陰", "盤整"):
+            prev_states["15m"] = parts[3]
 
     snapshot = asyncio.run(_fetch_board_snapshot())
     # 先組出 sig 判斷是否為狀態切換

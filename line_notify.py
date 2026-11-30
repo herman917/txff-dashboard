@@ -125,7 +125,7 @@ def _build_message(
     m15_st = (tf_15.get("streak") or {}).get("status", "盤整")
 
     swing_op = _action_label(wk_st, d_st)
-    short_op = _action_label(d_st, m30_st, "短線")
+    short_op = _action_label(d_st, m30_st)
 
     chg = quote.get("change") or 0.0
     chg_pct = quote.get("change_pct") or 0.0
@@ -193,12 +193,12 @@ def _build_message(
         }
         return f"{label}：{full_txt}", box
 
-    wk_txt, wk_box = _tf_line("週K", "1wk", tf_wk)
-    d_txt, d_box = _tf_line("日K", "1d", tf_1d)
-    m30_txt, m30_box = _tf_line("30分K", "30m", tf_30)
-    m15_txt, m15_box = _tf_line("15分K", "15m", tf_15)
+    wk_txt, wk_box = _tf_line("週", "1wk", tf_wk)
+    d_txt, d_box = _tf_line("日", "1d", tf_1d)
+    m30_txt, m30_box = _tf_line("30分", "30m", tf_30)
+    m15_txt, m15_box = _tf_line("15分", "15m", tf_15)
     sw_txt, sw_box = _op_row("波段", swing_op, f"週{wk_st}+日{d_st}", "swing")
-    sh_txt, sh_box = _op_row("短線", short_op, f"日{d_st}+30分{m30_st}", "short")
+    sh_txt, sh_box = _op_row("短線", short_op, f"日{d_st}+30{m30_st}", "short")
 
     sig = f"{wk_st}|{d_st}|{m30_st}|{m15_st}|{swing_op}|{short_op}"
     text = (
@@ -215,7 +215,7 @@ def _build_message(
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
         f"固定通知：08:45 09:10~13:10 13:45\n"
-        f"陰陽轉換：09:00～13:45 每 15 分鐘檢查通知\n"
+        f"陰陽轉換：09:00～13:45 每 15 分檢查通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
 
@@ -260,7 +260,7 @@ def _build_message(
                     sh_box,
                     {"type": "separator"},
                     {"type": "text", "text": "固定通知：08:45 09:10~13:10 13:45", "size": "xxs", "color": "#64748b", "wrap": True},
-                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分鐘檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",
                         "text": "https://txff-dashboard.streamlit.app/",

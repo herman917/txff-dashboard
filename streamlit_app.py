@@ -11,8 +11,13 @@ from typing import Dict, Tuple
 import streamlit as st
 import streamlit.components.v1 as components
 
-from crawler import TaiexMarketService
-from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
+from crawler import TaiexMarketService, get_bucket_start_ts
+from indicators import (
+    DEFAULT_THRESHOLDS,
+    _run_wave_state_machine,
+    evaluate_all_timeframes,
+    evaluate_taiji_resonance,
+)
 
 st.set_page_config(
     page_title="台股陰陽波段觀測",
@@ -239,6 +244,186 @@ if (
 def run_async(coro):
     with _loop_lock:
         return _bg_loop.run_until_complete(coro)
+
+
+def _get_1400_anchor_key() -> str:
+    """每日台北時間 14:00 切換一次快取鍵值"""
+    from datetime import datetime, timedelta, timezone
+
+    tz_tw = timezone(timedelta(hours=8))
+    now_tw = datetime.now(tz_tw)
+    anchor_date = now_tw.date() if now_tw.hour >= 14 else (now_tw - timedelta(days=1)).date()
+    return anchor_date.isoformat()
+
+
+def _df_to_candles(df) -> list:
+    candles = []
+    if df is None or df.empty:
+        return candles
+    for idx, row in df.iterrows():
+        o, h, l, c = row.get("Open"), row.get("High"), row.get("Low"), row.get("Close")
+        if any(v is None or v != v for v in (o, h, l, c)):
+            continue
+        candles.append({
+            "timestamp": int(idx.timestamp()),
+            "open": round(float(o), 2),
+            "high": round(float(h), 2),
+            "low": round(float(l), 2),
+            "close": round(float(c), 2),
+        })
+    return candles
+
+
+def _build_wave_series(candles: list, threshold: float) -> list:
+    _, _, transitions = _run_wave_state_machine(candles, threshold=threshold)
+    sig_map = {t["abs_idx"]: (1 if t["signal"] == "bull_reversal" else -1) for t in transitions}
+    series = []
+    cur = 0
+    for i in range(len(candles)):
+        if i in sig_map:
+            cur = sig_map[i]
+        series.append(cur)
+    return series
+
+
+def _simulate_filtered_backtest(
+    exec_candles: list,
+    exec_states: list,
+    filter_candles: list,
+    filter_states: list,
+    filter_tf: str,
+    cutoff_ts: int,
+) -> Dict[str, object]:
+    """依大週期濾網模擬近 2 個月進出：大週期同向剛轉向進場，反向轉折平倉"""
+    from datetime import datetime, timedelta, timezone
+
+    tz_tw = timezone(timedelta(hours=8))
+    if filter_tf == "1wk":
+        wk_map = {c["timestamp"]: s for c, s in zip(filter_candles, filter_states)}
+    else:
+        day_map = {
+            datetime.fromtimestamp(c["timestamp"], tz_tw).date(): s
+            for c, s in zip(filter_candles, filter_states)
+        }
+
+    def _get_filter_state(ts: int) -> int:
+        if filter_tf == "1wk":
+            b_ts = get_bucket_start_ts(ts, "1wk", align_0845=False)
+            if b_ts in wk_map:
+                return wk_map[b_ts]
+            res = 0
+            for fc, fs in zip(filter_candles, filter_states):
+                if fc["timestamp"] <= ts:
+                    res = fs
+                else:
+                    break
+            return res
+        d_key = datetime.fromtimestamp(ts, tz_tw).date()
+        if d_key in day_map:
+            return day_map[d_key]
+        res = 0
+        for fc, fs in zip(filter_candles, filter_states):
+            if fc["timestamp"] <= ts:
+                res = fs
+            else:
+                break
+        return res
+
+    pos = 0
+    entry_price = 0.0
+    closed_pnls = []
+    for i in range(1, len(exec_candles)):
+        c = exec_candles[i]
+        if c["timestamp"] < cutoff_ts:
+            continue
+        prev_e = exec_states[i - 1]
+        cur_e = exec_states[i]
+        f_state = _get_filter_state(c["timestamp"])
+
+        if pos == 1 and cur_e == -1:
+            closed_pnls.append(c["close"] - entry_price)
+            pos = 0
+        elif pos == -1 and cur_e == 1:
+            closed_pnls.append(entry_price - c["close"])
+            pos = 0
+
+        if pos == 0:
+            if f_state == 1 and prev_e != 1 and cur_e == 1:
+                pos = 1
+                entry_price = c["close"]
+            elif f_state == -1 and prev_e != -1 and cur_e == -1:
+                pos = -1
+                entry_price = c["close"]
+
+    trades = len(closed_pnls)
+    wins = sum(1 for p in closed_pnls if p > 0)
+    win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
+    total_pts = round(sum(closed_pnls), 1)
+    open_dir = "多" if pos == 1 else ("空" if pos == -1 else "")
+    open_pts = 0.0
+    if pos != 0 and exec_candles:
+        last_close = exec_candles[-1]["close"]
+        open_pts = round((last_close - entry_price) if pos == 1 else (entry_price - last_close), 1)
+    return {
+        "trades": trades,
+        "wins": wins,
+        "win_rate": win_rate,
+        "points": total_pts,
+        "open_dir": open_dir,
+        "open_pts": open_pts,
+    }
+
+
+@st.cache_data(show_spinner=False)
+def compute_2m_backtest_summary(anchor_key: str) -> Dict[str, object]:
+    """計算近 2 個月（60 日曆天）波段與短線回測數據，每日 14:00 後更新"""
+    import time
+    from datetime import datetime, timedelta, timezone
+    import yfinance as yf
+
+    tz_tw = timezone(timedelta(hours=8))
+    now_tw = datetime.now(tz_tw)
+    cutoff_ts = int((now_tw - timedelta(days=60)).timestamp())
+    end_date = now_tw.strftime("%Y-%m-%d")
+    start_date = (now_tw - timedelta(days=60)).strftime("%Y-%m-%d")
+
+    df_1d = None
+    df_30m = None
+    last_err = None
+    for attempt in range(3):
+        try:
+            ticker = yf.Ticker("^TWII")
+            df_1d = ticker.history(period="1y", interval="1d", auto_adjust=False)
+            df_30m = ticker.history(period="60d", interval="30m", auto_adjust=False)
+            if df_1d is not None and not df_1d.empty and df_30m is not None and not df_30m.empty:
+                break
+        except Exception as e:
+            last_err = str(e)
+        time.sleep(0.8 * (attempt + 1))
+
+    candles_1d = _df_to_candles(df_1d)
+    candles_30m = _df_to_candles(df_30m)
+    if not candles_1d or not candles_30m:
+        return {"ok": False, "error": last_err or "無法取得回測歷史資料"}
+
+    candles_1wk = TaiexMarketService._resample_candles(candles_1d, "1wk", align_0845=False)
+    states_1wk = _build_wave_series(candles_1wk, DEFAULT_THRESHOLDS["1wk"])
+    states_1d = _build_wave_series(candles_1d, DEFAULT_THRESHOLDS["1d"])
+    states_30m = _build_wave_series(candles_30m, DEFAULT_THRESHOLDS["30m"])
+
+    swing_res = _simulate_filtered_backtest(
+        candles_1d, states_1d, candles_1wk, states_1wk, "1wk", cutoff_ts
+    )
+    short_res = _simulate_filtered_backtest(
+        candles_30m, states_30m, candles_1d, states_1d, "1d", cutoff_ts
+    )
+    return {
+        "ok": True,
+        "anchor_key": anchor_key,
+        "period_label": f"{start_date} ~ {end_date}",
+        "swing": swing_res,
+        "short": short_res,
+    }
 
 
 def _fmt(val) -> str:
@@ -914,8 +1099,9 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
     # 2. 多週期看板（30分 / 日 / 週）
     _render_matrix_component(timeframes)
-    st.markdown(
-        """<div style="margin-top:10px;padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
+    with st.expander("📖 陰陽說明與操作策略", expanded=False):
+        st.markdown(
+            f"""<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
 <div><b style="color:#f8fafc;">陰陽狀態：</b>太極波段延續（轉陽後維持【陽】、轉陰後維持【陰】，若新轉向振幅未達閾值則歸為【盤整】）。</div>
 <div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>觸發轉陽型態（連2陽K/突破轉陰高點/鎚子/吞噬/貫穿/島型反轉/破底翻），其中連2陽K須收盤高於前根收盤價（防假陽）。</div>
 <div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>觸發轉陰型態（連2陰K/跌破轉陽低點/流星/吊人/吞噬/烏雲罩日/島型反轉/假突破翻黑），其中連2陰K須收盤低於前根收盤價（防假陰）。</div>
@@ -925,7 +1111,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
   <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>
   <div><span style="color:#34d399;font-weight:800;">● 作空（綠燈）：</span>週在【陰】且日在【陰】（日剛轉陰進場，日轉陽平倉）。</div>
   <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
-  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分K圖上方）：</b>日在【陽】且 30分在【陽】→ 短線作多（正2）；日在【陰】且 30分在【陰】→ 短線作空（反1）；不同向則短線觀望。</div>
+  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分圖上方）：</b>日在【陽】且 30分在【陽】→ 作多（正2）；日在【陰】且 30分在【陰】→ 作空（反1）；不同向則觀望。</div>
 </div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
   <div><b style="color:#f8fafc;">理論說明 (融合三大經典趨勢交易架構)：</b></div>
@@ -935,8 +1121,58 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 </div>
 {_pattern_legend_html()}
 </div>""",
-        unsafe_allow_html=True,
-    )
+            unsafe_allow_html=True,
+        )
+
+    with st.expander("📊 近 2 個月回測數據（每日 14:00 更新）", expanded=False):
+        bt = compute_2m_backtest_summary(_get_1400_anchor_key())
+        if not bt.get("ok"):
+            st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
+        else:
+            def _fmt_pts(val: float) -> str:
+                sign = "+" if val > 0 else ""
+                return f"{sign}{val:,.1f} 點"
+
+            def _pts_color(val: float) -> str:
+                return "#fb7185" if val > 0 else ("#34d399" if val < 0 else "#e2e8f0")
+
+            def _row_html(label: str, sub: str, r: dict) -> str:
+                pts = float(r["points"])
+                open_note = ""
+                if r.get("open_dir"):
+                    o_pts = float(r.get("open_pts", 0.0))
+                    open_note = (
+                        f'<div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">'
+                        f'進行中{r["open_dir"]}單：<span style="color:{_pts_color(o_pts)};font-weight:700;">{_fmt_pts(o_pts)}</span></div>'
+                    )
+                return (
+                    '<tr>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;">'
+                    f'<div style="font-weight:800;color:#f8fafc;">{label}</div>'
+                    f'<div style="font-size:11.5px;color:#94a3b8;">{sub}</div>{open_note}</td>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#f8fafc;" class="tabular">{r["trades"]} 筆</td>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#38bdf8;" class="tabular">{r["win_rate"]:.1f}%</td>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:right;font-weight:800;color:{_pts_color(pts)};" class="tabular">{_fmt_pts(pts)}</td>'
+                    '</tr>'
+                )
+
+            bt_html = (
+                '<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;">'
+                f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：加權指數 (^TWII) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]} 14:00</div>'
+                '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
+                '<thead><tr style="color:#94a3b8;font-size:12px;border-bottom:1px solid #334155;">'
+                '<th style="padding:6px 12px;text-align:left;">策略</th>'
+                '<th style="padding:6px 12px;text-align:center;">筆數</th>'
+                '<th style="padding:6px 12px;text-align:center;">勝率</th>'
+                '<th style="padding:6px 12px;text-align:right;">報酬點數</th>'
+                '</tr></thead><tbody>'
+                + _row_html("波段操作", "週線濾網 ＋ 日線進出", bt["swing"])
+                + _row_html("短線操作", "日線濾網 ＋ 30分進出", bt["short"])
+                + '</tbody></table>'
+                '<div style="font-size:11.5px;color:#64748b;margin-top:8px;">※ 僅統計已平倉交易（未計入手續費與滑價）；進行中倉位另列參考。</div>'
+                '</div>'
+            )
+            st.markdown(bt_html, unsafe_allow_html=True)
 
 
 render_live_board(target_choice, stock_code_input, force_clicked)

@@ -396,7 +396,7 @@ def _build_message(
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
         f"定時通知：09:10 11:10 13:20\n"
-        f"陰陽轉換：09:00～13:45 每 15 分檢查通知\n"
+        f"陰陽轉換：09:00～13:45 每15分發生轉換通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
 
@@ -441,7 +441,7 @@ def _build_message(
                     sh_box,
                     {"type": "separator"},
                     {"type": "text", "text": "定時通知：09:10 11:10 13:20", "size": "xxs", "color": "#64748b", "wrap": True},
-                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每 15 分檢查通知", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每15分發生轉換通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",
                         "text": "https://txff-dashboard.streamlit.app/",

@@ -59,7 +59,7 @@ def _action_label(st1: str, st2: str, prefix: str = "") -> str:
         return f"🟢 {prefix}作空"
     if st1 == "陽動" and st2 in ("陰", "在陰"):
         return f"🔵 {prefix}偏空"
-    return f"{prefix}觀望"
+    return f"⚪ {prefix}觀望"
 
 
 def _resolve_phase_state(tf: Dict[str, Any]) -> Dict[str, Any]:

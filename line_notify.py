@@ -58,9 +58,79 @@ def _action_label(st1: str, st2: str, prefix: str = "") -> str:
     return f"{prefix}觀望"
 
 
-def _tf_desc(tf_obj: Dict[str, Any]) -> str:
-    st = (tf_obj.get("streak") or {}).get("status", "盤整")
-    icon = "🔴陽" if st == "陽" else ("🟢陰" if st == "陰" else "⚪盤整")
+def _resolve_phase_state(tf: Dict[str, Any]) -> Dict[str, Any]:
+    """依已確認狀態與待確認 K(forming) 判定五段陰陽態：在陽(+2)/陽動(0)/盤整(0)/陰動(0)/在陰(-2)"""
+    confirmed = (tf.get("streak") or {}).get("status", "盤整")
+    candles = tf.get("mini_candles") or []
+    forming = candles[-1] if (candles and candles[-1].get("forming")) else None
+
+    if confirmed == "陽":
+        base_score = 2
+        if forming is not None and forming.get("c", 0) < forming.get("o", 0):
+            return {"confirmed": confirmed, "phase": "陽動", "score": 0, "base_score": base_score}
+        return {"confirmed": confirmed, "phase": "在陽", "score": 2, "base_score": base_score}
+
+    if confirmed == "陰":
+        base_score = -2
+        if forming is not None and forming.get("c", 0) > forming.get("o", 0):
+            return {"confirmed": confirmed, "phase": "陰動", "score": 0, "base_score": base_score}
+        return {"confirmed": confirmed, "phase": "在陰", "score": -2, "base_score": base_score}
+
+    return {"confirmed": confirmed, "phase": "盤整", "score": 0, "base_score": 0}
+
+
+def _compute_yinyang_index(timeframes: list) -> Dict[str, Any]:
+    """計算加權陰陽指數（30分×1 + 日×5 + 週×25，範圍 -62 ~ +62）與消長箭頭"""
+    tf_map = {t["timeframe"]: t for t in timeframes}
+    p30 = _resolve_phase_state(tf_map.get("30m", {}))
+    p1d = _resolve_phase_state(tf_map.get("1d", {}))
+    pwk = _resolve_phase_state(tf_map.get("1wk", {}))
+
+    score = p30["score"] * 1 + p1d["score"] * 5 + pwk["score"] * 25
+    base_score = p30["base_score"] * 1 + p1d["base_score"] * 5 + pwk["base_score"] * 25
+    delta = score - base_score
+    push = p30["score"] * 1 + p1d["score"] * 5 - pwk["score"] * 6
+
+    if score >= 62:
+        arrow_char, arrow_label, arrow_color = "▲", "陽盛延續", "#dc2626"
+    elif score <= -62:
+        arrow_char, arrow_label, arrow_color = "▼", "陰盛延續", "#059669"
+    elif delta > 0 or (delta == 0 and push > 0):
+        arrow_char, arrow_label, arrow_color = "↗", "向陽增長", "#dc2626"
+    elif delta < 0 or (delta == 0 and push < 0):
+        arrow_char, arrow_label, arrow_color = "↘", "向陽消減", "#059669"
+    else:
+        arrow_char, arrow_label, arrow_color = "▶", "多空拉鋸", "#475569"
+
+    if score >= 30:
+        zone_label = "陽盛"
+    elif score > 0:
+        zone_label = "偏陽"
+    elif score == 0:
+        zone_label = "消長平衡"
+    elif score > -30:
+        zone_label = "偏陰"
+    else:
+        zone_label = "陰盛"
+
+    return {
+        "score": score,
+        "arrow_char": arrow_char,
+        "arrow_label": arrow_label,
+        "arrow_color": arrow_color,
+        "zone_label": zone_label,
+        "phases": {"30m": p30, "1d": p1d, "1wk": pwk},
+    }
+
+
+def _tf_desc(tf_obj: Dict[str, Any], phase_label: Optional[str] = None) -> str:
+    st = phase_label or (tf_obj.get("streak") or {}).get("status", "盤整")
+    if st in ("陽", "在陽", "陽動"):
+        icon = f"🔴{st}"
+    elif st in ("陰", "在陰", "陰動"):
+        icon = f"🟢{st}"
+    else:
+        icon = "⚪盤整"
     markers = tf_obj.get("chart_markers") or []
     act = next((m for m in reversed(markers) if not m.get("invalidated")), None)
     pat = (act or {}).get("pattern") or (tf_obj.get("reversal") or {}).get("pattern") or ""
@@ -119,11 +189,18 @@ def _build_message(
     prev_map = prev_states or {}
     is_switch = "陰陽轉換" in event_tag
 
+    yy = _compute_yinyang_index(snapshot["timeframes"])
+    phases = yy["phases"]
+    wk_ph = phases["1wk"]["phase"]
+    d_ph = phases["1d"]["phase"]
+    m30_ph = phases["30m"]["phase"]
+
     def _tf_line(label: str, tf_key: str, tf_obj: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         cur_st = (tf_obj.get("streak") or {}).get("status", "盤整")
+        cur_ph = (phases.get(tf_key) or {}).get("phase", cur_st)
         prev_st = prev_map.get(tf_key)
         changed = is_switch and bool(prev_st) and prev_st != cur_st
-        desc = _tf_desc(tf_obj)
+        desc = _tf_desc(tf_obj, phase_label=cur_ph)
         prev_note = f"（原：{prev_st}）" if changed else ""
         line_txt = f"{label}：{desc}{prev_note}"
 
@@ -193,13 +270,83 @@ def _build_message(
     wk_txt, wk_box = _tf_line("週", "1wk", tf_wk)
     d_txt, d_box = _tf_line("日", "1d", tf_1d)
     m30_txt, m30_box = _tf_line("30分", "30m", tf_30)
-    sw_txt, sw_box = _op_row("波段", swing_op, f"週{wk_st}+日{d_st}", "swing")
-    sh_txt, sh_box = _op_row("短線", short_op, f"日{d_st}+30{m30_st}", "short")
+    sw_txt, sw_box = _op_row("波段", swing_op, f"週{wk_ph}+日{d_ph}", "swing")
+    sh_txt, sh_box = _op_row("短線", short_op, f"日{d_ph}+30{m30_ph}", "short")
+
+    sc = yy["score"]
+    sc_sign = "+" if sc > 0 else ""
+    sc_color = "#dc2626" if sc > 0 else ("#059669" if sc < 0 else "#1e293b")
+    yy_detail_txt = (
+        f'30分:{m30_ph}({phases["30m"]["score"]:+d}×1) · '
+        f'日:{d_ph}({phases["1d"]["score"]:+d}×5) · '
+        f'週:{wk_ph}({phases["1wk"]["score"]:+d}×25)'
+    )
+    pct = max(2, min(50, round(abs(sc) / 62.0 * 50.0))) if sc != 0 else 0
+    if sc > 0:
+        bar_segments = [
+            {"type": "box", "layout": "vertical", "flex": 50, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": 0, "width": "2px", "height": "10px", "backgroundColor": "#475569", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": pct, "height": "8px", "backgroundColor": "#e11d48", "cornerRadius": "4px", "contents": []},
+        ]
+        if 50 - pct > 0:
+            bar_segments.append({"type": "box", "layout": "vertical", "flex": 50 - pct, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []})
+    elif sc < 0:
+        bar_segments = []
+        if 50 - pct > 0:
+            bar_segments.append({"type": "box", "layout": "vertical", "flex": 50 - pct, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []})
+        bar_segments.extend([
+            {"type": "box", "layout": "vertical", "flex": pct, "height": "8px", "backgroundColor": "#059669", "cornerRadius": "4px", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": 0, "width": "2px", "height": "10px", "backgroundColor": "#475569", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": 50, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []},
+        ])
+    else:
+        bar_segments = [
+            {"type": "box", "layout": "vertical", "flex": 50, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": 0, "width": "3px", "height": "10px", "backgroundColor": "#475569", "contents": []},
+            {"type": "box", "layout": "vertical", "flex": 50, "height": "8px", "backgroundColor": "#e2e8f0", "cornerRadius": "4px", "contents": []},
+        ]
+
+    yy_flex_box = {
+        "type": "box",
+        "layout": "vertical",
+        "backgroundColor": "#f8fafc",
+        "borderColor": "#cbd5e1",
+        "borderWidth": "1px",
+        "cornerRadius": "8px",
+        "paddingAll": "10px",
+        "spacing": "xs",
+        "contents": [
+            {
+                "type": "box",
+                "layout": "horizontal",
+                "alignItems": "center",
+                "contents": [
+                    {"type": "text", "text": f"☯️ 陰陽指數 {sc_sign}{sc}", "size": "sm", "weight": "bold", "color": sc_color, "flex": 0},
+                    {"type": "text", "text": f"{yy['zone_label']} · {yy['arrow_char']} {yy['arrow_label']}", "size": "xs", "weight": "bold", "color": yy["arrow_color"], "align": "end", "flex": 1},
+                ],
+            },
+            {
+                "type": "box",
+                "layout": "horizontal",
+                "alignItems": "center",
+                "spacing": "xs",
+                "contents": [
+                    {"type": "text", "text": "-62", "size": "xxs", "color": "#059669", "weight": "bold", "flex": 0},
+                    {"type": "box", "layout": "horizontal", "alignItems": "center", "flex": 1, "contents": bar_segments},
+                    {"type": "text", "text": "+62", "size": "xxs", "color": "#dc2626", "weight": "bold", "flex": 0},
+                ],
+            },
+            {"type": "text", "text": yy_detail_txt, "size": "xxs", "color": "#64748b", "wrap": True},
+        ],
+    }
 
     sig = f"{wk_st}|{d_st}|{m30_st}|{swing_op}|{short_op}"
     text = (
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
+        f"☯️ 陰陽指數：{sc_sign}{sc}（{yy['zone_label']} · {yy['arrow_char']} {yy['arrow_label']}）\n"
+        f"{yy_detail_txt}\n"
+        f"━━━━━━━━━━\n"
         f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)\n"
         f"━━━━━━━━━━\n"
         f"{wk_txt}\n"
@@ -218,7 +365,7 @@ def _build_message(
     header_col = "#b91c1c" if is_switch else "#0f172a"
     flex_msg = {
         "type": "flex",
-        "altText": f"{event_tag} TXFF {quote['price']:,.0f} | 週{wk_st} 日{d_st} 30分{m30_st}",
+        "altText": f"{event_tag} 陰陽指數{sc_sign}{sc}({yy['arrow_char']}{yy['arrow_label']}) | TXFF {quote['price']:,.0f}",
         "contents": {
             "type": "bubble",
             "size": "kilo",
@@ -238,6 +385,7 @@ def _build_message(
                 "spacing": "sm",
                 "paddingAll": "12px",
                 "contents": [
+                    yy_flex_box,
                     {
                         "type": "text",
                         "text": f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)",

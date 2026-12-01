@@ -1415,6 +1415,12 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
             bt_html = (
                 '<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;">'
+                '<div style="padding:8px 10px;margin-bottom:10px;background:#020617;border:1px solid #334155;border-radius:8px;font-size:12.5px;line-height:1.65;color:#cbd5e1;">'
+                '<div><b style="color:#f8fafc;">操作策略：</b></div>'
+                '<div>作多 / 作空：在陽+在陽（+2 口）、在陰+在陰（-2 口）</div>'
+                '<div>偏多 / 偏空：陰動+在陽（+1 口）、陽動+在陰（-1 口）</div>'
+                '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 操作台指期風險高，建議按照其陰陽轉換狀態，操作 ETF 或個股，且減少槓桿操作</div>'
+                '</div>'
                 f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：加權指數 (^TWII) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]} 14:00</div>'
                 '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
                 '<thead><tr style="color:#94a3b8;font-size:12px;border-bottom:1px solid #334155;">'

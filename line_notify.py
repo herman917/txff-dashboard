@@ -3,7 +3,7 @@
 規則：
 1. 盤中 09:00 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
 2. 若 30分 / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
-3. 定時推播 LIVE：09:10, 11:10, 13:20（容許排程延遲 13 分鐘內補發，同一時段不重複）。
+3. 定時推播 LIVE：09:10, 11:10, 13:20（容許排程延遲 29 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -40,12 +40,12 @@ def _is_in_notify_window(now: datetime) -> bool:
 
 
 def _match_fixed_slot(now: datetime) -> Optional[str]:
-    """若目前時間落在任一固定通知時段 [slot, slot + 13m] 內，回傳該時段 ID"""
+    """若目前時間落在任一固定通知時段 [slot, slot + 29m] 內，回傳該時段 ID"""
     today = now.strftime("%Y-%m-%d")
     cur_mins = now.hour * 60 + now.minute
     for sh, sm in FIXED_SLOTS:
         slot_mins = sh * 60 + sm
-        if 0 <= (cur_mins - slot_mins) <= 13:
+        if 0 <= (cur_mins - slot_mins) <= 29:
             return f"{today} {sh:02d}:{sm:02d}"
     return None
 

@@ -123,14 +123,21 @@ def _compute_yinyang_index(timeframes: list) -> Dict[str, Any]:
     }
 
 
-def _tf_desc(tf_obj: Dict[str, Any], phase_label: Optional[str] = None) -> str:
+def _tf_desc(tf_obj: Dict[str, Any], phase_label: Optional[str] = None, with_emoji: bool = True) -> str:
     st = phase_label or (tf_obj.get("streak") or {}).get("status", "盤整")
-    if st in ("陽", "在陽", "陽動"):
-        icon = f"🔴{st}"
-    elif st in ("陰", "在陰", "陰動"):
-        icon = f"🟢{st}"
+    if with_emoji:
+        if st == "陽動":
+            icon = "🔴🟢陽動"
+        elif st == "陰動":
+            icon = "🟢🔴陰動"
+        elif st in ("陽", "在陽"):
+            icon = f"🔴{st}"
+        elif st in ("陰", "在陰"):
+            icon = f"🟢{st}"
+        else:
+            icon = "⚪盤整"
     else:
-        icon = "⚪盤整"
+        icon = st if st in ("陽", "在陽", "陽動", "陰", "在陰", "陰動") else "盤整"
     markers = tf_obj.get("chart_markers") or []
     act = next((m for m in reversed(markers) if not m.get("invalidated")), None)
     pat = (act or {}).get("pattern") or (tf_obj.get("reversal") or {}).get("pattern") or ""
@@ -200,9 +207,9 @@ def _build_message(
         cur_ph = (phases.get(tf_key) or {}).get("phase", cur_st)
         prev_st = prev_map.get(tf_key)
         changed = is_switch and bool(prev_st) and prev_st != cur_st
-        desc = _tf_desc(tf_obj, phase_label=cur_ph)
+        desc_txt = _tf_desc(tf_obj, phase_label=cur_ph, with_emoji=True)
         prev_note = f"（原：{prev_st}）" if changed else ""
-        line_txt = f"{label}：{desc}{prev_note}"
+        line_txt = f"{label}：{desc_txt}{prev_note}"
 
         color = "#1e293b"
         weight = "regular"
@@ -212,9 +219,41 @@ def _build_message(
                 color = "#dc2626"
             elif cur_st == "陰":
                 color = "#059669"
+
+        if cur_ph in ("陰動", "陽動"):
+            left_col = "#10b981" if cur_ph == "陰動" else "#f43f5e"
+            right_col = "#f43f5e" if cur_ph == "陰動" else "#10b981"
+            flex_desc = _tf_desc(tf_obj, phase_label=cur_ph, with_emoji=False)
+            dot_box = {
+                "type": "box",
+                "layout": "horizontal",
+                "width": "13px",
+                "height": "13px",
+                "cornerRadius": "7px",
+                "flex": 0,
+                "contents": [
+                    {"type": "box", "layout": "vertical", "flex": 1, "height": "13px", "backgroundColor": left_col, "contents": []},
+                    {"type": "box", "layout": "vertical", "flex": 1, "height": "13px", "backgroundColor": right_col, "contents": []},
+                ],
+            }
+            val_node: Dict[str, Any] = {
+                "type": "box",
+                "layout": "horizontal",
+                "alignItems": "center",
+                "spacing": "xs",
+                "flex": 1,
+                "contents": [
+                    dot_box,
+                    {"type": "text", "text": f"{flex_desc}{prev_note}", "size": "sm", "color": color, "weight": weight, "wrap": True, "flex": 1},
+                ],
+            }
+        else:
+            val_node = {"type": "text", "text": f"{desc_txt}{prev_note}", "size": "sm", "color": color, "weight": weight, "wrap": True, "flex": 1}
+
         row_box = {
             "type": "box",
             "layout": "horizontal",
+            "alignItems": "center",
             "contents": [
                 {
                     "type": "box",
@@ -223,7 +262,7 @@ def _build_message(
                     "flex": 0,
                     "contents": [{"type": "text", "text": f"{label}：", "size": "sm", "color": "#475569"}],
                 },
-                {"type": "text", "text": f"{desc}{prev_note}", "size": "sm", "color": color, "weight": weight, "wrap": True, "flex": 1},
+                val_node,
             ],
         }
         return line_txt, row_box

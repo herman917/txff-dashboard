@@ -657,7 +657,7 @@ def _pattern_legend_html() -> str:
 
 
 def _resolve_phase_state(tf: dict) -> dict:
-    """依已確認狀態與待確認 K(forming) 判定五段陰陽態：陽(+2)/陽動(0)/盤整(0)/陰動(0)/陰(-2)"""
+    """依已確認狀態與待確認 K(forming) 判定五段陰陽態：在陽(+2)/陽動(0)/盤整(0)/陰動(0)/在陰(-2)"""
     confirmed = (tf.get("streak") or {}).get("status", "盤整")
     candles = tf.get("mini_candles") or []
     forming = candles[-1] if (candles and candles[-1].get("forming")) else None
@@ -666,13 +666,13 @@ def _resolve_phase_state(tf: dict) -> dict:
         base_score = 2
         if forming is not None and forming.get("c", 0) < forming.get("o", 0):
             return {"confirmed": confirmed, "phase": "陽動", "score": 0, "base_score": base_score}
-        return {"confirmed": confirmed, "phase": "陽", "score": 2, "base_score": base_score}
+        return {"confirmed": confirmed, "phase": "在陽", "score": 2, "base_score": base_score}
 
     if confirmed == "陰":
         base_score = -2
         if forming is not None and forming.get("c", 0) > forming.get("o", 0):
             return {"confirmed": confirmed, "phase": "陰動", "score": 0, "base_score": base_score}
-        return {"confirmed": confirmed, "phase": "陰", "score": -2, "base_score": base_score}
+        return {"confirmed": confirmed, "phase": "在陰", "score": -2, "base_score": base_score}
 
     return {"confirmed": confirmed, "phase": "盤整", "score": 0, "base_score": 0}
 
@@ -694,9 +694,9 @@ def _compute_yinyang_index(timeframes: list) -> dict:
     elif score <= -62:
         arrow_char, arrow_label, arrow_color = "▼", "陰盛延續", "#34d399"
     elif delta > 0 or (delta == 0 and push > 0):
-        arrow_char, arrow_label, arrow_color = "↗", "向陽消長", "#fb7185"
+        arrow_char, arrow_label, arrow_color = "↗", "向陽增長", "#fb7185"
     elif delta < 0 or (delta == 0 and push < 0):
-        arrow_char, arrow_label, arrow_color = "↘", "向陰消長", "#34d399"
+        arrow_char, arrow_label, arrow_color = "↘", "向陽消減", "#34d399"
     else:
         arrow_char, arrow_label, arrow_color = "▶", "多空拉鋸", "#cbd5e1"
 
@@ -748,8 +748,8 @@ def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
     )
 
 
-def _render_matrix_component(timeframes: list) -> None:
-    """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
+def _render_yinyang_index_card(timeframes: list) -> None:
+    """獨立渲染陰陽指數（陰陽棒）與操作建議卡片"""
     yy = _compute_yinyang_index(timeframes)
     phases = yy["phases"]
     wk_conf = phases["1wk"]["confirmed"]
@@ -784,14 +784,15 @@ def _render_matrix_component(timeframes: list) -> None:
             'border-radius:999px;background:#f8fafc;box-shadow:0 0 6px rgba(248,250,252,0.8);"></div>'
         )
 
-    yy_panel_html = (
-        '<div class="yy-top-panel tabular">'
-        '<div class="yy-head-row">'
+    card_html = (
+        '<div class="tabular" style="margin:6px 0 12px 0;padding:12px 16px;background:#0f172a;'
+        'border:1px solid #1e293b;border-radius:12px;display:flex;flex-direction:column;gap:9px;">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
         '<span style="font-size:15px;font-weight:800;color:#f8fafc;">☯️ 陰陽指數</span>'
         f'<span style="font-size:22px;font-weight:900;color:{sc_color};">{sc_sign}{sc}</span>'
         f'<span style="font-size:12px;font-weight:700;color:{sc_color};padding:2px 8px;border-radius:999px;'
-        'background:rgba(15,23,42,0.9);border:1px solid #334155;">'
+        'background:rgba(2,6,23,0.75);border:1px solid #334155;">'
         f'{yy["zone_label"]}</span>'
         f'<span style="display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;'
         f'color:{yy["arrow_color"]};padding:2px 9px;border-radius:999px;background:rgba(2,6,23,0.75);'
@@ -804,29 +805,45 @@ def _render_matrix_component(timeframes: list) -> None:
         f'週:{wk_ph}({phases["1wk"]["score"]:+d}×25)'
         '</span>'
         '</div>'
-        '<div class="yy-bar-wrap">'
+        '<div style="display:flex;align-items:center;gap:10px;">'
         '<span style="font-size:11px;font-weight:700;color:#34d399;min-width:44px;">-62 陰盛</span>'
-        '<div class="yy-bar-track">'
+        '<div style="position:relative;flex:1;height:12px;border-radius:999px;background:#020617;border:1px solid #334155;overflow:visible;">'
         '<div style="position:absolute;top:-2px;bottom:-2px;left:50%;width:1.5px;background:#94a3b8;z-index:2;"></div>'
         f'{bar_fill_html}'
         '</div>'
         '<span style="font-size:11px;font-weight:700;color:#fb7185;min-width:44px;text-align:right;">+62 陽盛</span>'
         '</div>'
-        '<div class="yy-ops-row">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:2px;">'
         f'{badge_1d_html}'
         f'{badge_30m_html}'
         '</div>'
         '</div>'
     )
+    st.markdown(card_html, unsafe_allow_html=True)
 
-    rows_html = [yy_panel_html]
+
+def _render_matrix_component(timeframes: list) -> None:
+    """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
+    yy = _compute_yinyang_index(timeframes)
+    phases = yy["phases"]
+    wk_conf = phases["1wk"]["confirmed"]
+    d_conf = phases["1d"]["confirmed"]
+    m30_conf = phases["30m"]["confirmed"]
+    wk_ph = phases["1wk"]["phase"]
+    d_ph = phases["1d"]["phase"]
+    m30_ph = phases["30m"]["phase"]
+
+    badge_30m_html = _in_chart_action_badge("短線", d_conf, m30_conf, f"日{d_ph}+30{m30_ph}")
+    badge_1d_html = _in_chart_action_badge("波段", wk_conf, d_conf, f"週{wk_ph}+日{d_ph}")
+
+    rows_html = []
     chart_payload = {}
     for tf in timeframes:
         tf_key = tf["timeframe"]
         ph_info = phases.get(tf_key) or _resolve_phase_state(tf)
         ph_label = ph_info["phase"]
-        if ph_label == "陽":
-            badge = '<span class="badge-bull">陽</span>'
+        if ph_label == "在陽":
+            badge = '<span class="badge-bull">在陽</span>'
             tf_color = "#fb7185"
         elif ph_label == "陽動":
             badge = '<span class="badge-yang-move">陽動</span>'
@@ -834,8 +851,8 @@ def _render_matrix_component(timeframes: list) -> None:
         elif ph_label == "陰動":
             badge = '<span class="badge-yin-move">陰動</span>'
             tf_color = "#6ee7b7"
-        elif ph_label == "陰":
-            badge = '<span class="badge-bear">陰</span>'
+        elif ph_label == "在陰":
+            badge = '<span class="badge-bear">在陰</span>'
             tf_color = "#34d399"
         else:
             badge = '<span class="badge-flat">盤整</span>'
@@ -887,7 +904,7 @@ def _render_matrix_component(timeframes: list) -> None:
         )
 
     payload_json = json.dumps(chart_payload, ensure_ascii=False)
-    comp_height = max(420, len(timeframes) * 290 + 185)
+    comp_height = max(300, len(timeframes) * 290 + 76)
     html_doc = f"""<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -1283,8 +1300,12 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     )
     st.markdown(quote_html, unsafe_allow_html=True)
 
-    # 2. 多週期看板（30分 / 日 / 週）
-    _render_matrix_component(timeframes)
+    # 2. 獨立陰陽指數與操作建議卡片
+    _render_yinyang_index_card(timeframes)
+
+    # 3. 多週期 K 線區（30分 / 日 / 週）收合方塊
+    with st.expander("📈 多週期 K 線圖（30分 / 日 / 週）", expanded=False):
+        _render_matrix_component(timeframes)
     with st.expander("📖 陰陽說明與操作策略", expanded=False):
         st.markdown(
             f"""<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">

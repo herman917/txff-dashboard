@@ -182,6 +182,7 @@ class TaiexMarketService:
         self._etf_constituents: set = set()
         self._etf_constituents_at: Optional[datetime] = None
         self._screener_1d_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
+        self._screener_30m_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         current_loop = asyncio.get_running_loop()
@@ -1274,8 +1275,9 @@ class TaiexMarketService:
         d_bull: bool = False,
         wk_bear: bool = False,
         d_bear: bool = False,
+        include_30m: bool = False,
     ) -> Dict[str, Any]:
-        """依成交張數與週/日陰陽狀態篩選 ETF 0050 / 0051 成分股"""
+        """依成交張數與週/日/30分陰陽狀態篩選 ETF 0050 / 0051 成分股"""
         from indicators import evaluate_all_timeframes, evaluate_taiji_resonance
 
         etf_codes, snapshot = await asyncio.gather(
@@ -1358,6 +1360,63 @@ class TaiexMarketService:
                     candles = [ts_map[k] for k in sorted(ts_map.keys())]
                     self._screener_1d_cache[code] = (now, candles)
 
+        if include_30m and candidates:
+            need_30m_items = []
+            for r in candidates:
+                code = r["code"]
+                c_30_cached = self._screener_30m_cache.get(code)
+                if c_30_cached and (now - c_30_cached[0]) < timedelta(minutes=15):
+                    continue
+                suffix = ".TWO" if "上櫃" in str(r.get("market", "")) else ".TW"
+                need_30m_items.append((code, f"{code}{suffix}"))
+
+            if need_30m_items:
+                import yfinance as yf
+
+                def _batch_fetch_30m(items: List[Tuple[str, str]]) -> Dict[str, List[Dict[str, Any]]]:
+                    res_map: Dict[str, List[Dict[str, Any]]] = {}
+                    for i in range(0, len(items), 50):
+                        chunk = items[i : i + 50]
+                        syms = [sym for _, sym in chunk]
+                        try:
+                            df = yf.download(
+                                syms,
+                                period="1mo",
+                                interval="30m",
+                                group_by="ticker",
+                                auto_adjust=False,
+                                progress=False,
+                                threads=True,
+                            )
+                            if df is None or df.empty:
+                                continue
+                            is_multi = hasattr(df.columns, "levels") and len(df.columns.levels) > 1
+                            for code, sym in chunk:
+                                sub = df[sym] if (is_multi and sym in df.columns.get_level_values(0)) else (df if len(chunk) == 1 else None)
+                                if sub is None or sub.empty:
+                                    continue
+                                clist = []
+                                for idx, row in sub.iterrows():
+                                    o, h, l, c = row.get("Open"), row.get("High"), row.get("Low"), row.get("Close")
+                                    if any(v is None or v != v for v in (o, h, l, c)):
+                                        continue
+                                    clist.append({
+                                        "timestamp": int(idx.timestamp()),
+                                        "open": round(float(o), 2),
+                                        "high": round(float(h), 2),
+                                        "low": round(float(l), 2),
+                                        "close": round(float(c), 2),
+                                    })
+                                if clist:
+                                    res_map[code] = clist
+                        except Exception as exc:
+                            logger.warning(f"批次抓取 30m 失敗: {exc}")
+                    return res_map
+
+                fetched_30m = await asyncio.to_thread(_batch_fetch_30m, need_30m_items)
+                for code, clist in fetched_30m.items():
+                    self._screener_30m_cache[code] = (now, clist)
+
         matched: List[Dict[str, Any]] = []
         for r in candidates:
             cached = self._screener_1d_cache.get(r["code"])
@@ -1369,12 +1428,20 @@ class TaiexMarketService:
                 continue
 
             cur_price = r["close"] if r["close"] is not None else c_1d[-1]["close"]
-            tfs = evaluate_all_timeframes({"1d": c_1d, "1wk": c_1wk}, cur_price)
+            tf_input: Dict[str, List[Dict[str, Any]]] = {"1d": c_1d, "1wk": c_1wk}
+            if include_30m:
+                c30_cached = self._screener_30m_cache.get(r["code"])
+                if c30_cached and c30_cached[1]:
+                    tf_input["30m"] = c30_cached[1]
+
+            tfs = evaluate_all_timeframes(tf_input, cur_price)
             tf_map = {t["timeframe"]: t for t in tfs}
             d_tf = tf_map.get("1d", {})
             wk_tf = tf_map.get("1wk", {})
+            m30_tf = tf_map.get("30m", {})
             d_status = (d_tf.get("streak") or {}).get("status", "盤整")
             wk_status = (wk_tf.get("streak") or {}).get("status", "盤整")
+            m30_status = (m30_tf.get("streak") or {}).get("status", "盤整") if include_30m else ""
 
             if wk_bull and wk_status != "陽":
                 continue
@@ -1401,6 +1468,7 @@ class TaiexMarketService:
 
             wk_pat, wk_bars = _rev_pat(wk_tf)
             d_pat, d_bars = _rev_pat(d_tf)
+            m30_pat, m30_bars = _rev_pat(m30_tf) if include_30m else ("", None)
             res_info = evaluate_taiji_resonance(tfs)
             matched.append({
                 "代號": r["code"],
@@ -1417,6 +1485,9 @@ class TaiexMarketService:
                 "日型態名": d_pat,
                 "日距今": d_bars,
                 "日型態": f"{d_pat} ({d_bars}T前)" if (d_pat and d_bars is not None) else d_pat,
+                "30分狀態": m30_status,
+                "30分型態名": m30_pat,
+                "30分距今": m30_bars,
                 "太極": res_info.get("action", ""),
             })
 

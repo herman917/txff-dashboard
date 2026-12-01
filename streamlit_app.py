@@ -221,7 +221,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v12") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v13") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -231,11 +231,12 @@ def get_market_runtime(_version: str = "v12") -> Tuple[TaiexMarketService, async
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v12")
+service, _bg_loop, _loop_lock = get_market_runtime("v13")
 if (
     not hasattr(service, "ensure_stock_loaded")
     or not hasattr(service, "resolve_stock_query")
     or not hasattr(service, "scan_market_stocks")
+    or not hasattr(service, "_screener_30m_cache")
 ):
     st.cache_resource.clear()
     st.rerun()
@@ -499,33 +500,58 @@ top_bar_ph.markdown(
 )
 
 with st.expander("🔍 太極選股", expanded=False):
-    qc1, qc2, qc3 = st.columns([1, 1, 1.3])
+    qc1, qc2 = st.columns([1, 1])
     with qc1:
-        chk_bull = st.checkbox("在陽", value=False)
+        chk_swing_bull = st.checkbox("波段作多", value=False, help="週在陽 ＋ 日在陽")
     with qc2:
-        chk_bear = st.checkbox("在陰", value=False)
+        chk_short_bull = st.checkbox("短線作多", value=False, help="日在陽 ＋ 30分在陽")
+
+    qc3, qc4 = st.columns([1, 1])
     with qc3:
-        scan_clicked = st.button("開始查詢", use_container_width=True)
+        chk_swing_bear = st.checkbox("波段作空", value=False, help="週在陰 ＋ 日在陰")
+    with qc4:
+        chk_short_bear = st.checkbox("短線作空", value=False, help="日在陰 ＋ 30分在陰")
+
+    scan_clicked = st.button("開始查詢", use_container_width=True)
+    need_30m = chk_short_bull or chk_short_bear
 
     if scan_clicked:
-        with st.spinner("正在掃描大中型股（0050 / 0051 成分股）週 / 日 K 線..."):
-            st.session_state["screener_all"] = run_async(service.scan_market_stocks(min_lots=0))
+        spin_msg = (
+            "正在掃描大中型股（0050 / 0051 成分股）週 / 日 / 30分 K 線..."
+            if need_30m
+            else "正在掃描大中型股（0050 / 0051 成分股）週 / 日 K 線..."
+        )
+        with st.spinner(spin_msg):
+            st.session_state["screener_all"] = run_async(
+                service.scan_market_stocks(min_lots=0, include_30m=need_30m)
+            )
+            st.session_state["screener_has_30m"] = need_30m
 
     screener_all = st.session_state.get("screener_all")
     if screener_all is not None:
         all_rows = screener_all.get("matched", [])
+        has_30m_data = bool(st.session_state.get("screener_has_30m")) and any(
+            r.get("30分狀態") for r in all_rows
+        )
+        any_selected = chk_swing_bull or chk_short_bull or chk_swing_bear or chk_short_bear
+        if need_30m and not has_30m_data:
+            st.info("已勾選短線條件，請點選「開始查詢」載入 30分K 資料。")
+
         filtered = []
         for r in all_rows:
-            is_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽")
-            is_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰")
-            if chk_bull and chk_bear:
-                if not (is_bull or is_bear):
-                    continue
-            elif chk_bull:
-                if not is_bull:
-                    continue
-            elif chk_bear:
-                if not is_bear:
+            is_swing_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽")
+            is_short_bull = (r["日狀態"] == "陽") and (r.get("30分狀態") == "陽")
+            is_swing_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰")
+            is_short_bear = (r["日狀態"] == "陰") and (r.get("30分狀態") == "陰")
+
+            if any_selected:
+                matched_cond = (
+                    (chk_swing_bull and is_swing_bull)
+                    or (chk_short_bull and is_short_bull)
+                    or (chk_swing_bear and is_swing_bear)
+                    or (chk_short_bear and is_short_bear)
+                )
+                if not matched_cond:
                     continue
             filtered.append(r)
 
@@ -539,6 +565,14 @@ with st.expander("🔍 太極選股", expanded=False):
                 d_icon = _status_icon_only(r["日狀態"], r.get("日型態名", ""))
                 wk_cnt = _status_bars_text(r["週狀態"], r.get("週距今"), "週")
                 d_cnt = _status_bars_text(r["日狀態"], r.get("日距今"), "日")
+                m30_td_top = ""
+                m30_td_bot = ""
+                if has_30m_data:
+                    m30_st = r.get("30分狀態") or "盤整"
+                    m30_icon = _status_icon_only(m30_st, r.get("30分型態名", ""))
+                    m30_cnt = _status_bars_text(m30_st, r.get("30分距今"), "K")
+                    m30_td_top = f'<td style="padding:6px 4px 2px 4px;text-align:center;">{m30_icon}</td>'
+                    m30_td_bot = f'<td style="padding:0 4px 6px 4px;text-align:center;">{m30_cnt}</td>'
                 trs.append(
                     f'<tr style="border-top:1px solid #1e293b;">'
                     f'<td style="padding:6px 6px 2px 6px;white-space:nowrap;">'
@@ -547,6 +581,7 @@ with st.expander("🔍 太極選股", expanded=False):
                     f'<td style="padding:6px 6px 2px 6px;font-weight:800;color:{p_col};text-align:right;white-space:nowrap;">{_fmt(r["收盤價"])}</td>'
                     f'<td style="padding:6px 4px 2px 4px;text-align:center;">{wk_icon}</td>'
                     f'<td style="padding:6px 4px 2px 4px;text-align:center;">{d_icon}</td>'
+                    f'{m30_td_top}'
                     f'</tr>'
                     f'<tr>'
                     f'<td style="padding:0 6px 6px 8px;white-space:nowrap;">'
@@ -555,8 +590,10 @@ with st.expander("🔍 太極選股", expanded=False):
                     f'<td style="padding:0 6px 6px 6px;"></td>'
                     f'<td style="padding:0 4px 6px 4px;text-align:center;">{wk_cnt}</td>'
                     f'<td style="padding:0 4px 6px 4px;text-align:center;">{d_cnt}</td>'
+                    f'{m30_td_bot}'
                     f'</tr>'
                 )
+            m30_th = '<th style="padding:7px 4px;text-align:center;">30分</th>' if has_30m_data else ""
             table_html = (
                 '<div style="max-height:380px;overflow-y:auto;border:1px solid #1e293b;border-radius:10px;background:#0f172a;">'
                 '<table class="tabular" style="width:100%;border-collapse:collapse;font-size:12.5px;">'
@@ -565,6 +602,7 @@ with st.expander("🔍 太極選股", expanded=False):
                 '<th style="padding:7px 6px;text-align:right;">收盤價</th>'
                 '<th style="padding:7px 4px;text-align:center;">週</th>'
                 '<th style="padding:7px 4px;text-align:center;">日</th>'
+                f'{m30_th}'
                 '</tr></thead>'
                 f'<tbody>{"".join(trs)}</tbody>'
                 '</table></div>'

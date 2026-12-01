@@ -287,84 +287,56 @@ def _build_wave_series(candles: list, threshold: float) -> list:
     return series
 
 
-def _simulate_filtered_backtest(
-    exec_candles: list,
-    exec_states: list,
-    filter_candles: list,
-    filter_states: list,
-    filter_tf: str,
+def _simulate_3m_lots_backtest(
+    timeline: list,
     cutoff_ts: int,
 ) -> Dict[str, object]:
-    """依大週期濾網模擬近 2 個月進出：大週期同向剛轉向進場，反向轉折平倉"""
-    from datetime import datetime, timedelta, timezone
-
-    tz_tw = timezone(timedelta(hours=8))
-    if filter_tf == "1wk":
-        wk_map = {c["timestamp"]: s for c, s in zip(filter_candles, filter_states)}
-    else:
-        day_map = {
-            datetime.fromtimestamp(c["timestamp"], tz_tw).date(): s
-            for c, s in zip(filter_candles, filter_states)
-        }
-
-    def _get_filter_state(ts: int) -> int:
-        if filter_tf == "1wk":
-            b_ts = get_bucket_start_ts(ts, "1wk", align_0845=False)
-            if b_ts in wk_map:
-                return wk_map[b_ts]
-            res = 0
-            for fc, fs in zip(filter_candles, filter_states):
-                if fc["timestamp"] <= ts:
-                    res = fs
-                else:
-                    break
-            return res
-        d_key = datetime.fromtimestamp(ts, tz_tw).date()
-        if d_key in day_map:
-            return day_map[d_key]
-        res = 0
-        for fc, fs in zip(filter_candles, filter_states):
-            if fc["timestamp"] <= ts:
-                res = fs
-            else:
-                break
-        return res
-
-    pos = 0
-    entry_price = 0.0
+    """依 (在陽+在陽=+2 / 陰動+在陽=+1 / 在陰+在陰=-2 / 陽動+在陰=-1 / 其餘=0) 模擬近 3 個月口數進出"""
+    lots = 0
+    avg_entry = 0.0
     closed_pnls = []
-    for i in range(1, len(exec_candles)):
-        c = exec_candles[i]
-        if c["timestamp"] < cutoff_ts:
+    for ts, close, b_ph, s_ph in timeline:
+        if ts < cutoff_ts:
             continue
-        prev_e = exec_states[i - 1]
-        cur_e = exec_states[i]
-        f_state = _get_filter_state(c["timestamp"])
+        if b_ph == "在陽" and s_ph == "在陽":
+            tgt = 2
+        elif b_ph == "陰動" and s_ph == "在陽":
+            tgt = 1
+        elif b_ph == "在陰" and s_ph == "在陰":
+            tgt = -2
+        elif b_ph == "陽動" and s_ph == "在陰":
+            tgt = -1
+        else:
+            tgt = 0
 
-        if pos == 1 and cur_e == -1:
-            closed_pnls.append(c["close"] - entry_price)
-            pos = 0
-        elif pos == -1 and cur_e == 1:
-            closed_pnls.append(entry_price - c["close"])
-            pos = 0
-
-        if pos == 0:
-            if f_state == 1 and prev_e != 1 and cur_e == 1:
-                pos = 1
-                entry_price = c["close"]
-            elif f_state == -1 and prev_e != -1 and cur_e == -1:
-                pos = -1
-                entry_price = c["close"]
+        if tgt == lots:
+            continue
+        if lots != 0:
+            if tgt == 0 or (lots * tgt < 0):
+                closed_pnls.append((close - avg_entry) * lots)
+                lots = 0
+                avg_entry = 0.0
+            elif abs(tgt) < abs(lots):
+                diff = abs(lots) - abs(tgt)
+                closed_pnls.append((close - avg_entry) * (diff if lots > 0 else -diff))
+                lots = tgt
+        if lots == 0 and tgt != 0:
+            lots = tgt
+            avg_entry = close
+        elif lots != 0 and abs(tgt) > abs(lots) and (lots * tgt > 0):
+            add = abs(tgt) - abs(lots)
+            avg_entry = (avg_entry * abs(lots) + close * add) / abs(tgt)
+            lots = tgt
 
     trades = len(closed_pnls)
     wins = sum(1 for p in closed_pnls if p > 0)
     win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
     total_pts = round(sum(closed_pnls), 1)
-    open_dir = "多" if pos == 1 else ("空" if pos == -1 else "")
+    open_dir = f"多 {lots} 口" if lots > 0 else (f"空 {abs(lots)} 口" if lots < 0 else "")
     open_pts = 0.0
-    if pos != 0 and exec_candles:
-        last_close = exec_candles[-1]["close"]
-        open_pts = round((last_close - entry_price) if pos == 1 else (entry_price - last_close), 1)
+    if lots != 0 and timeline:
+        last_close = timeline[-1][1]
+        open_pts = round((last_close - avg_entry) * lots, 1)
     return {
         "trades": trades,
         "wins": wins,
@@ -376,17 +348,14 @@ def _simulate_filtered_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_2m_backtest_summary(anchor_key: str) -> Dict[str, object]:
-    """計算近 2 個月（60 日曆天）波段與短線回測數據，每日 14:00 後更新"""
+def compute_3m_backtest_summary(anchor_key: str) -> Dict[str, object]:
+    """計算近 3 個月（最多 60 交易日 / ~90 日曆天）波段與短線回測數據，每日 14:00 後更新"""
     import time
     from datetime import datetime, timedelta, timezone
     import yfinance as yf
 
     tz_tw = timezone(timedelta(hours=8))
     now_tw = datetime.now(tz_tw)
-    cutoff_ts = int((now_tw - timedelta(days=60)).timestamp())
-    end_date = now_tw.strftime("%Y-%m-%d")
-    start_date = (now_tw - timedelta(days=60)).strftime("%Y-%m-%d")
 
     df_1d = None
     df_30m = None
@@ -407,17 +376,62 @@ def compute_2m_backtest_summary(anchor_key: str) -> Dict[str, object]:
     if not candles_1d or not candles_30m:
         return {"ok": False, "error": last_err or "無法取得回測歷史資料"}
 
+    cutoff_ts = max(
+        candles_30m[0]["timestamp"],
+        int((now_tw - timedelta(days=90)).timestamp()),
+    )
+    start_date = datetime.fromtimestamp(cutoff_ts, tz_tw).strftime("%Y-%m-%d")
+    end_date = now_tw.strftime("%Y-%m-%d")
+
     candles_1wk = TaiexMarketService._resample_candles(candles_1d, "1wk", align_0845=False)
     states_1wk = _build_wave_series(candles_1wk, DEFAULT_THRESHOLDS["1wk"])
     states_1d = _build_wave_series(candles_1d, DEFAULT_THRESHOLDS["1d"])
     states_30m = _build_wave_series(candles_30m, DEFAULT_THRESHOLDS["30m"])
 
-    swing_res = _simulate_filtered_backtest(
-        candles_1d, states_1d, candles_1wk, states_1wk, "1wk", cutoff_ts
-    )
-    short_res = _simulate_filtered_backtest(
-        candles_30m, states_30m, candles_1d, states_1d, "1d", cutoff_ts
-    )
+    def _phase_of(confirmed_state: int, forming_dir: int) -> str:
+        if confirmed_state == 1:
+            return "陽動" if forming_dir == -1 else "在陽"
+        if confirmed_state == -1:
+            return "陰動" if forming_dir == 1 else "在陰"
+        return "盤整"
+
+    day_idx_by_date = {datetime.fromtimestamp(c["timestamp"], tz_tw).date(): i for i, c in enumerate(candles_1d)}
+    wk_idx_by_bts = {c["timestamp"]: i for i, c in enumerate(candles_1wk)}
+
+    wk_open_by_bts = {}
+    for c in candles_1d:
+        wb = get_bucket_start_ts(c["timestamp"], "1wk", align_0845=False)
+        if wb not in wk_open_by_bts:
+            wk_open_by_bts[wb] = c["open"]
+
+    swing_tl = []
+    for i, c in enumerate(candles_1d):
+        ts = c["timestamp"]
+        wb = get_bucket_start_ts(ts, "1wk", align_0845=False)
+        w_idx = wk_idx_by_bts.get(wb)
+        prev_w_st = states_1wk[w_idx - 1] if (w_idx is not None and w_idx > 0) else 0
+        w_open = wk_open_by_bts.get(wb, c["open"])
+        w_fdir = 1 if c["close"] > w_open else (-1 if c["close"] < w_open else 0)
+        swing_tl.append((ts, c["close"], _phase_of(prev_w_st, w_fdir), _phase_of(states_1d[i], 0)))
+
+    day_open_by_date = {}
+    for c in candles_30m:
+        d = datetime.fromtimestamp(c["timestamp"], tz_tw).date()
+        if d not in day_open_by_date:
+            day_open_by_date[d] = c["open"]
+
+    short_tl = []
+    for i, c in enumerate(candles_30m):
+        ts = c["timestamp"]
+        d = datetime.fromtimestamp(ts, tz_tw).date()
+        d_idx = day_idx_by_date.get(d)
+        prev_d_st = states_1d[d_idx - 1] if (d_idx is not None and d_idx > 0) else 0
+        d_open = day_open_by_date.get(d, c["open"])
+        d_fdir = 1 if c["close"] > d_open else (-1 if c["close"] < d_open else 0)
+        short_tl.append((ts, c["close"], _phase_of(prev_d_st, d_fdir), _phase_of(states_30m[i], 0)))
+
+    swing_res = _simulate_3m_lots_backtest(swing_tl, cutoff_ts)
+    short_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts)
     return {
         "ok": True,
         "anchor_key": anchor_key,
@@ -1381,8 +1395,8 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             unsafe_allow_html=True,
         )
 
-    with st.expander("📊 近 2 個月回測數據（每日 14:00 更新）", expanded=False):
-        bt = compute_2m_backtest_summary(_get_1400_anchor_key())
+    with st.expander("📊 近 3 個月回測數據（每日 14:00 更新）", expanded=False):
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key())
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:
@@ -1400,7 +1414,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                     o_pts = float(r.get("open_pts", 0.0))
                     open_note = (
                         f'<div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">'
-                        f'進行中{r["open_dir"]}單：<span style="color:{_pts_color(o_pts)};font-weight:700;">{_fmt_pts(o_pts)}</span></div>'
+                        f'進行中{r["open_dir"]}：<span style="color:{_pts_color(o_pts)};font-weight:700;">{_fmt_pts(o_pts)}</span></div>'
                     )
                 return (
                     '<tr>'

@@ -51,10 +51,14 @@ def _match_fixed_slot(now: datetime) -> Optional[str]:
 
 
 def _action_label(st1: str, st2: str, prefix: str = "") -> str:
-    if st1 == "陽" and st2 == "陽":
+    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽"):
         return f"🔴 {prefix}作多"
-    if st1 == "陰" and st2 == "陰":
+    if st1 == "陰動" and st2 in ("陽", "在陽"):
+        return f"🟠 {prefix}偏多"
+    if st1 in ("陰", "在陰") and st2 in ("陰", "在陰"):
         return f"🟢 {prefix}作空"
+    if st1 == "陽動" and st2 in ("陰", "在陰"):
+        return f"🔵 {prefix}偏空"
     return f"{prefix}觀望"
 
 
@@ -186,8 +190,14 @@ def _build_message(
     d_st = (tf_1d.get("streak") or {}).get("status", "盤整")
     m30_st = (tf_30.get("streak") or {}).get("status", "盤整")
 
-    swing_op = _action_label(wk_st, d_st)
-    short_op = _action_label(d_st, m30_st)
+    yy = _compute_yinyang_index(snapshot["timeframes"])
+    phases = yy["phases"]
+    wk_ph = phases["1wk"]["phase"]
+    d_ph = phases["1d"]["phase"]
+    m30_ph = phases["30m"]["phase"]
+
+    swing_op = _action_label(wk_ph, d_ph)
+    short_op = _action_label(d_ph, m30_ph)
 
     chg = quote.get("change") or 0.0
     chg_pct = quote.get("change_pct") or 0.0
@@ -195,12 +205,6 @@ def _build_message(
 
     prev_map = prev_states or {}
     is_switch = "陰陽轉換" in event_tag
-
-    yy = _compute_yinyang_index(snapshot["timeframes"])
-    phases = yy["phases"]
-    wk_ph = phases["1wk"]["phase"]
-    d_ph = phases["1d"]["phase"]
-    m30_ph = phases["30m"]["phase"]
 
     def _tf_line(label: str, tf_key: str, tf_obj: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         cur_st = (tf_obj.get("streak") or {}).get("status", "盤整")
@@ -364,18 +368,11 @@ def _build_message(
                     {"type": "text", "text": f"{yy['zone_label']} · {yy['arrow_char']} {yy['arrow_label']}", "size": "xs", "weight": "bold", "color": yy["arrow_color"], "align": "end", "flex": 1},
                 ],
             },
-            {
-                "type": "box",
-                "layout": "horizontal",
-                "alignItems": "center",
-                "spacing": "xs",
-                "contents": [
-                    {"type": "text", "text": "-62", "size": "xxs", "color": "#059669", "weight": "bold", "flex": 0},
-                    {"type": "box", "layout": "horizontal", "alignItems": "center", "flex": 1, "contents": bar_segments},
-                    {"type": "text", "text": "+62", "size": "xxs", "color": "#dc2626", "weight": "bold", "flex": 0},
-                ],
-            },
-            {"type": "text", "text": yy_detail_txt, "size": "xxs", "color": "#64748b", "wrap": True},
+            {"type": "box", "layout": "horizontal", "alignItems": "center", "spacing": "xs", "contents": [
+                {"type": "text", "text": "-62", "size": "xxs", "color": "#059669", "weight": "bold", "flex": 0},
+                {"type": "box", "layout": "horizontal", "alignItems": "center", "flex": 1, "contents": bar_segments},
+                {"type": "text", "text": "+62", "size": "xxs", "color": "#dc2626", "weight": "bold", "flex": 0},
+            ]},
         ],
     }
 
@@ -384,7 +381,6 @@ def _build_message(
         f"{event_tag} 台股陰陽波段觀測\n"
         f"時間：{now.strftime('%m/%d %H:%M')}\n"
         f"☯️ 陰陽指數：{sc_sign}{sc}（{yy['zone_label']} · {yy['arrow_char']} {yy['arrow_label']}）\n"
-        f"{yy_detail_txt}\n"
         f"━━━━━━━━━━\n"
         f"TXFF：{quote['price']:,.0f} ({sign}{chg:,.0f} / {sign}{chg_pct:.2f}%)\n"
         f"━━━━━━━━━━\n"

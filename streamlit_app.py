@@ -761,27 +761,39 @@ def _compute_yinyang_index(timeframes: list) -> dict:
 
 
 def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
-    """產生 K 線圖上方獨立一列的操作提示膠囊（作多/作空加紅綠發光外框與閃燈）"""
-    if st1 == "陽" and st2 == "陽":
-        lbl, dot, fg, bg, bd, glow, anim = (
+    """產生操作建議膠囊（在陽+在陽=作多 / 陰動+在陽=偏多 / 在陰+在陰=作空 / 陽動+在陰=偏空 / 其餘觀望）"""
+    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽"):
+        lbl, dot_bg, fg, bg, bd, glow, anim = (
             f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
             "box-shadow:0 0 10px rgba(244,63,94,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
-    elif st1 == "陰" and st2 == "陰":
-        lbl, dot, fg, bg, bd, glow, anim = (
+        dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
+    elif st1 == "陰動" and st2 in ("陽", "在陽"):
+        lbl, fg, bg, bd, glow = (
+            f"{prefix}偏多", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
+        )
+        dot_style = "background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);"
+    elif st1 in ("陰", "在陰") and st2 in ("陰", "在陰"):
+        lbl, dot_bg, fg, bg, bd, glow, anim = (
             f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
             "box-shadow:0 0 10px rgba(16,185,129,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
-    else:
-        lbl, dot, fg, bg, bd, glow, anim = (
-            f"{prefix}觀望", "#f8fafc", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)",
-            "", ""
+        dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
+    elif st1 == "陽動" and st2 in ("陰", "在陰"):
+        lbl, fg, bg, bd, glow = (
+            f"{prefix}偏空", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
         )
+        dot_style = "background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);"
+    else:
+        lbl, fg, bg, bd, glow = (
+            f"{prefix}觀望", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)", ""
+        )
+        dot_style = "background:#f8fafc;box-shadow:0 0 6px #f8fafc;"
     return (
         f'<div style="display:flex;align-items:center;">'
         f'<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;'
         f'font-size:12.5px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};">'
-        f'<span style="width:8px;height:8px;border-radius:50%;background:{dot};box-shadow:0 0 6px {dot};{anim}"></span>'
+        f'<span style="width:9px;height:9px;border-radius:50%;{dot_style}"></span>'
         f'{lbl}（{combo}）</span></div>'
     )
 
@@ -797,8 +809,8 @@ def _render_yinyang_index_card(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
-    badge_30m_html = _in_chart_action_badge("短線", d_conf, m30_conf, f"日{d_ph}+30{m30_ph}")
-    badge_1d_html = _in_chart_action_badge("波段", wk_conf, d_conf, f"週{wk_ph}+日{d_ph}")
+    badge_30m_html = _in_chart_action_badge("短線", d_ph, m30_ph, f"日{d_ph}+30{m30_ph}")
+    badge_1d_html = _in_chart_action_badge("波段", wk_ph, d_ph, f"週{wk_ph}+日{d_ph}")
 
     sc = yy["score"]
     sc_sign = "+" if sc > 0 else ""
@@ -871,8 +883,8 @@ def _render_matrix_component(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
-    badge_30m_html = _in_chart_action_badge("短線", d_conf, m30_conf, f"日{d_ph}+30{m30_ph}")
-    badge_1d_html = _in_chart_action_badge("波段", wk_conf, d_conf, f"週{wk_ph}+日{d_ph}")
+    badge_30m_html = _in_chart_action_badge("短線", d_ph, m30_ph, f"日{d_ph}+30{m30_ph}")
+    badge_1d_html = _in_chart_action_badge("波段", wk_ph, d_ph, f"週{wk_ph}+日{d_ph}")
 
     rows_html = []
     chart_payload = {}

@@ -354,7 +354,7 @@ def _simulate_3m_lots_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 2) -> Dict[str, object]:
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 3) -> Dict[str, object]:
     """計算近 3 個月（最多 60 交易日 / ~90 日曆天）波段與短線回測數據，每日 05:20 / 14:00 更新"""
     import time
     from datetime import datetime, timedelta, timezone
@@ -438,9 +438,33 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 2) -> Dict[str, objec
 
     swing_res = _simulate_3m_lots_backtest(swing_tl, cutoff_ts)
     short_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts)
+
+    # 計算相對於前一次更新基準（05:20 <-> 14:00）的筆數與點數增減
+    try:
+        a_dt = datetime.strptime(anchor_key, "%Y-%m-%d %H:%M").replace(tzinfo=tz_tw)
+    except Exception:
+        a_dt = now_tw
+    if a_dt.hour >= 14:
+        prev_dt = a_dt.replace(hour=5, minute=20, second=0, microsecond=0)
+    else:
+        prev_day = a_dt - timedelta(days=1)
+        while prev_day.weekday() >= 5:
+            prev_day = prev_day - timedelta(days=1)
+        prev_dt = prev_day.replace(hour=14, minute=0, second=0, microsecond=0)
+    prev_end_ts = int(prev_dt.timestamp())
+
+    prev_swing = _simulate_3m_lots_backtest([x for x in swing_tl if x[0] <= prev_end_ts], cutoff_ts)
+    prev_short = _simulate_3m_lots_backtest([x for x in short_tl if x[0] <= prev_end_ts], cutoff_ts)
+
+    swing_res["delta_trades"] = swing_res["trades"] - prev_swing["trades"]
+    swing_res["delta_points"] = round(swing_res["points"] - prev_swing["points"], 1)
+    short_res["delta_trades"] = short_res["trades"] - prev_short["trades"]
+    short_res["delta_points"] = round(short_res["points"] - prev_short["points"], 1)
+
     return {
         "ok": True,
         "anchor_key": anchor_key,
+        "prev_anchor_key": prev_dt.strftime("%Y-%m-%d %H:%M"),
         "period_label": f"{start_date} ~ {end_date}",
         "swing": swing_res,
         "short": short_res,
@@ -1411,7 +1435,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         )
 
     with st.expander("📊 近 3 個月回測數據（每日 05:20 / 14:00 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=2)
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=3)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:
@@ -1422,8 +1446,24 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             def _pts_color(val: float) -> str:
                 return "#fb7185" if val > 0 else ("#34d399" if val < 0 else "#e2e8f0")
 
+            def _fmt_delta_int(val: int) -> str:
+                if val > 0:
+                    return f"(+{val})"
+                if val < 0:
+                    return f"({val})"
+                return "(±0)"
+
+            def _fmt_delta_pts(val: float) -> str:
+                if val > 0:
+                    return f"(+{val:,.1f})"
+                if val < 0:
+                    return f"({val:,.1f})"
+                return "(±0.0)"
+
             def _row_html(label: str, sub: str, r: dict) -> str:
                 pts = float(r["points"])
+                dt = int(r.get("delta_trades", 0))
+                dp = float(r.get("delta_points", 0.0))
                 open_note = ""
                 if r.get("open_dir"):
                     o_pts = float(r.get("open_pts", 0.0))
@@ -1436,9 +1476,13 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                     f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;">'
                     f'<div style="font-weight:800;color:#f8fafc;">{label}</div>'
                     f'<div style="font-size:11.5px;color:#94a3b8;">{sub}</div>{open_note}</td>'
-                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#f8fafc;" class="tabular">{r["trades"]} 筆</td>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#f8fafc;" class="tabular">'
+                    f'<div>{r["trades"]} 筆</div>'
+                    f'<div style="font-size:11.5px;color:#facc15;font-weight:700;">{_fmt_delta_int(dt)}</div></td>'
                     f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#38bdf8;" class="tabular">{r["win_rate"]:.1f}%</td>'
-                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:right;font-weight:800;color:{_pts_color(pts)};" class="tabular">{_fmt_pts(pts)}</td>'
+                    f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:right;font-weight:800;color:{_pts_color(pts)};" class="tabular">'
+                    f'<div>{_fmt_pts(pts)}</div>'
+                    f'<div style="font-size:11.5px;color:#facc15;font-weight:700;">{_fmt_delta_pts(dp)}</div></td>'
                     '</tr>'
                 )
 

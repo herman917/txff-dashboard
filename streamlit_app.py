@@ -367,8 +367,8 @@ def _simulate_3m_lots_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 4) -> Dict[str, object]:
-    """計算近 3 個月（最多 60 交易日 / ~90 日曆天）波段與短線回測數據，每日 05:20 / 14:00 更新"""
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 5) -> Dict[str, object]:
+    """計算近 3 個月（最多 60 交易日 / ~90 日曆天）台指期 (TXFF) 波段與短線回測數據，每日 05:20 / 14:00 更新"""
     import time
     from datetime import datetime, timedelta, timezone
     import yfinance as yf
@@ -376,24 +376,38 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 4) -> Dict[str, objec
     tz_tw = timezone(timedelta(hours=8))
     now_tw = datetime.now(tz_tw)
 
-    df_1d = None
+    candles_1d = list(service.candles_by_target.get("TXFF", {}).get("1d") or [])
+    txf_30m_live = list(service.candles_by_target.get("TXFF", {}).get("30m") or [])
+
     df_30m = None
     last_err = None
     for attempt in range(3):
         try:
             ticker = yf.Ticker("^TWII")
-            df_1d = ticker.history(period="1y", interval="1d", auto_adjust=False)
             df_30m = ticker.history(period="60d", interval="30m", auto_adjust=False)
-            if df_1d is not None and not df_1d.empty and df_30m is not None and not df_30m.empty:
+            if not candles_1d:
+                df_1d = ticker.history(period="1y", interval="1d", auto_adjust=False)
+                candles_1d = _df_to_candles(df_1d)
+            if df_30m is not None and not df_30m.empty:
                 break
         except Exception as e:
             last_err = str(e)
         time.sleep(0.8 * (attempt + 1))
 
-    candles_1d = _df_to_candles(df_1d)
-    candles_30m = _df_to_candles(df_30m)
+    hist_30m = _df_to_candles(df_30m)
+    if txf_30m_live:
+        # 保留 60d 歷史前段，並以 TAIFEX 真實當盤(夜盤+日盤)30m 銜接最新走勢
+        live_cut = max(txf_30m_live[0]["timestamp"], int((now_tw - timedelta(days=3)).timestamp()))
+        live_part = [c for c in txf_30m_live if c["timestamp"] >= live_cut]
+        if live_part:
+            candles_30m = [c for c in hist_30m if c["timestamp"] < live_part[0]["timestamp"]] + live_part
+        else:
+            candles_30m = hist_30m or txf_30m_live
+    else:
+        candles_30m = hist_30m
+
     if not candles_1d or not candles_30m:
-        return {"ok": False, "error": last_err or "無法取得回測歷史資料"}
+        return {"ok": False, "error": last_err or "無法取得台指期回測歷史資料"}
 
     cutoff_ts = max(
         candles_30m[0]["timestamp"],
@@ -402,7 +416,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 4) -> Dict[str, objec
     start_date = datetime.fromtimestamp(cutoff_ts, tz_tw).strftime("%Y-%m-%d")
     end_date = now_tw.strftime("%Y-%m-%d")
 
-    candles_1wk = TaiexMarketService._resample_candles(candles_1d, "1wk", align_0845=False)
+    candles_1wk = TaiexMarketService._resample_candles(candles_1d, "1wk", align_0845=True)
     th_1wk = calculate_dynamic_threshold(candles_1wk, DEFAULT_THRESHOLDS["1wk"])
     th_1d = calculate_dynamic_threshold(candles_1d, DEFAULT_THRESHOLDS["1d"])
     th_30m = calculate_dynamic_threshold(candles_30m, DEFAULT_THRESHOLDS["30m"])
@@ -419,38 +433,38 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 4) -> Dict[str, objec
             return "陰動" if forming_dir == 1 else "在陰"
         return "盤整"
 
-    day_idx_by_date = {datetime.fromtimestamp(c["timestamp"], tz_tw).date(): i for i, c in enumerate(candles_1d)}
+    day_idx_by_bts = {c["timestamp"]: i for i, c in enumerate(candles_1d)}
     wk_idx_by_bts = {c["timestamp"]: i for i, c in enumerate(candles_1wk)}
 
     wk_open_by_bts = {}
     for c in candles_1d:
-        wb = get_bucket_start_ts(c["timestamp"], "1wk", align_0845=False)
+        wb = get_bucket_start_ts(c["timestamp"], "1wk", align_0845=True)
         if wb not in wk_open_by_bts:
             wk_open_by_bts[wb] = c["open"]
 
     swing_tl = []
     for i, c in enumerate(candles_1d):
         ts = c["timestamp"]
-        wb = get_bucket_start_ts(ts, "1wk", align_0845=False)
+        wb = get_bucket_start_ts(ts, "1wk", align_0845=True)
         w_idx = wk_idx_by_bts.get(wb)
         prev_w_st = states_1wk[w_idx - 1] if (w_idx is not None and w_idx > 0) else 0
         w_open = wk_open_by_bts.get(wb, c["open"])
         w_fdir = 1 if c["close"] > w_open else (-1 if c["close"] < w_open else 0)
         swing_tl.append((ts, c["close"], _phase_of(prev_w_st, w_fdir), _phase_of(states_1d[i], 0), ma20_1d[i]))
 
-    day_open_by_date = {}
+    day_open_by_bts = {}
     for c in candles_30m:
-        d = datetime.fromtimestamp(c["timestamp"], tz_tw).date()
-        if d not in day_open_by_date:
-            day_open_by_date[d] = c["open"]
+        db = get_bucket_start_ts(c["timestamp"], "1d", align_0845=True)
+        if db not in day_open_by_bts:
+            day_open_by_bts[db] = c["open"]
 
     short_tl = []
     for i, c in enumerate(candles_30m):
         ts = c["timestamp"]
-        d = datetime.fromtimestamp(ts, tz_tw).date()
-        d_idx = day_idx_by_date.get(d)
+        db = get_bucket_start_ts(ts, "1d", align_0845=True)
+        d_idx = day_idx_by_bts.get(db)
         prev_d_st = states_1d[d_idx - 1] if (d_idx is not None and d_idx > 0) else 0
-        d_open = day_open_by_date.get(d, c["open"])
+        d_open = day_open_by_bts.get(db, c["open"])
         d_fdir = 1 if c["close"] > d_open else (-1 if c["close"] < d_open else 0)
         short_tl.append((ts, c["close"], _phase_of(prev_d_st, d_fdir), _phase_of(states_30m[i], 0), ma20_30m[i]))
 
@@ -1505,7 +1519,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         )
 
     with st.expander("📊 近 3 個月回測數據（每日 05:20 / 14:00 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=4)
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=5)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:
@@ -1564,7 +1578,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '<div>偏多 / 偏空：陰動+在陽（+1 口）、陽動+在陰（-1 口）</div>'
                 '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 操作台指期風險高，建議按照其陰陽轉換狀態，操作 ETF 或個股，且減少槓桿操作</div>'
                 '</div>'
-                f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：加權指數 (^TWII) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
+                f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
                 '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
                 '<thead><tr style="color:#94a3b8;font-size:12px;border-bottom:1px solid #334155;">'
                 '<th style="padding:6px 12px;text-align:left;">策略</th>'

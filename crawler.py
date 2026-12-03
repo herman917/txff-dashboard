@@ -116,12 +116,27 @@ def get_bucket_start_ts(ts: int, tf_key: str, align_0845: bool = False) -> int:
         return int(bucket_dt.timestamp())
 
     if tf_key == "1d":
+        if align_0845:
+            # 台指近全：15:00 起夜盤歸屬下一個交易日（週一~週五）09:00
+            trade_dt = dt
+            if trade_dt.hour >= 15:
+                trade_dt = trade_dt + timedelta(days=1)
+            while trade_dt.weekday() >= 5:
+                trade_dt = trade_dt + timedelta(days=1)
+            bucket_dt = trade_dt.replace(hour=9, minute=0, second=0, microsecond=0)
+            return int(bucket_dt.timestamp())
         bucket_dt = dt.replace(hour=9, minute=0, second=0, microsecond=0)
         return int(bucket_dt.timestamp())
 
     if tf_key == "1wk":
         # 對齊至該週的週一 09:00
-        monday = dt - timedelta(days=dt.weekday())
+        trade_dt = dt
+        if align_0845:
+            if trade_dt.hour >= 15:
+                trade_dt = trade_dt + timedelta(days=1)
+            while trade_dt.weekday() >= 5:
+                trade_dt = trade_dt + timedelta(days=1)
+        monday = trade_dt - timedelta(days=trade_dt.weekday())
         bucket_dt = monday.replace(hour=9, minute=0, second=0, microsecond=0)
         return int(bucket_dt.timestamp())
 
@@ -183,6 +198,7 @@ class TaiexMarketService:
         self._etf_constituents_at: Optional[datetime] = None
         self._screener_1d_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
         self._screener_30m_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
+        self._txf_finmind_last_ts: int = 0
 
     async def _get_client(self) -> httpx.AsyncClient:
         current_loop = asyncio.get_running_loop()
@@ -686,8 +702,9 @@ class TaiexMarketService:
 
             # 若取得 FinMind 真實台指近全 (夜盤+日盤) 日 K，優先覆寫 TXFF 的日 K 與週 K
             if txf_daily_candles:
+                self._txf_finmind_last_ts = txf_daily_candles[-1]["timestamp"]
                 self.candles_by_target["TXFF"]["1d"] = txf_daily_candles
-                self.candles_by_target["TXFF"]["1wk"] = self._resample_candles(txf_daily_candles, "1wk")
+                self.candles_by_target["TXFF"]["1wk"] = self._resample_candles(txf_daily_candles, "1wk", align_0845=True)
                 logger.info(f"TXFF 全盤日K載入完成：{len(txf_daily_candles)} 根，週K：{len(self.candles_by_target['TXFF']['1wk'])} 根")
 
             # 若取得 FinMind 真實加權指數日 K，優先覆寫 TWII 的日 K 與週 K
@@ -696,16 +713,9 @@ class TaiexMarketService:
                 self.candles_by_target["TWII"]["1wk"] = self._resample_candles(taiex_daily_candles, "1wk")
                 logger.info(f"TWII 日K載入完成：{len(taiex_daily_candles)} 根，週K：{len(self.candles_by_target['TWII']['1wk'])} 根")
 
-            # 將 TXFF 真實日/夜盤 1分K 重採樣併入 TXFF 的 5m / 15m / 30m / 60m（日盤依 08:45 對齊）
+            # 將 TXFF 真實日/夜盤 1分K 重採樣併入 TXFF 的 5m~60m 與進行中全盤日K/週K
             if txf_1m_candles:
-                first_txf_ts = txf_1m_candles[0]["timestamp"]
-                for tf_key in ("5m", "15m", "30m", "60m"):
-                    txf_tf = self._resample_candles(txf_1m_candles, tf_key, align_0845=True)
-                    hist_part = [
-                        c for c in self.candles_by_target["TXFF"][tf_key]
-                        if c["timestamp"] < get_bucket_start_ts(first_txf_ts, tf_key, align_0845=True)
-                    ]
-                    self.candles_by_target["TXFF"][tf_key] = hist_part + txf_tf
+                self._merge_txf_1m_into_target(txf_1m_candles)
 
             daily = base_candles["1d"]
 
@@ -811,6 +821,31 @@ class TaiexMarketService:
             "source": source,
         }
 
+    def _merge_txf_1m_into_target(self, txf_1m_candles: List[Dict[str, Any]]) -> None:
+        """將 TAIFEX 當盤(夜盤+日盤) 1分K 併入 TXFF 分時框與尚未結算的進行中全盤日K/週K"""
+        if not txf_1m_candles:
+            return
+        first_txf_ts = txf_1m_candles[0]["timestamp"]
+        for tf_key in ("5m", "15m", "30m", "60m"):
+            txf_tf = self._resample_candles(txf_1m_candles, tf_key, align_0845=True)
+            hist_part = [
+                c for c in self.candles_by_target["TXFF"][tf_key]
+                if c["timestamp"] < get_bucket_start_ts(first_txf_ts, tf_key, align_0845=True)
+            ]
+            self.candles_by_target["TXFF"][tf_key] = hist_part + txf_tf
+
+        txf_1d = self._resample_candles(txf_1m_candles, "1d", align_0845=True)
+        if txf_1d:
+            # FinMind 已結算的歷史全盤日K不覆寫，僅補入比 FinMind 最後一日更新的進行中交易日(含夜盤+日盤)
+            cutoff = self._txf_finmind_last_ts
+            live_days = [c for c in txf_1d if c["timestamp"] > cutoff] if cutoff > 0 else txf_1d[-1:]
+            if live_days:
+                first_live_ts = live_days[0]["timestamp"]
+                hist_1d = [c for c in self.candles_by_target["TXFF"]["1d"] if c["timestamp"] < first_live_ts]
+                merged_1d = hist_1d + live_days
+                self.candles_by_target["TXFF"]["1d"] = merged_1d
+                self.candles_by_target["TXFF"]["1wk"] = self._resample_candles(merged_1d, "1wk", align_0845=True)
+
     def _apply_tick_to_candles(self, target: str, price: float, tick_ts: int) -> None:
         """
         將最新成交點位即時合成到指定標的 7 個時框的最後一根 K 線（開、高、低、收）。
@@ -882,14 +917,7 @@ class TaiexMarketService:
                     fetched_prev = txf_res["previous_close"]
                     fetched_ts = txf_res["market_time"]
                     if txf_1m:
-                        first_ts = txf_1m[0]["timestamp"]
-                        for tf_key in ("5m", "15m", "30m", "60m"):
-                            txf_tf = self._resample_candles(txf_1m, tf_key, align_0845=True)
-                            hist_part = [
-                                c for c in self.candles_by_target["TXFF"][tf_key]
-                                if c["timestamp"] < get_bucket_start_ts(first_ts, tf_key, align_0845=True)
-                            ]
-                            self.candles_by_target["TXFF"][tf_key] = hist_part + txf_tf
+                        self._merge_txf_1m_into_target(txf_1m)
                     if market_open:
                         self._apply_tick_to_candles("TXFF", fetched_price, fetched_ts)
                     self._update_quote_state(

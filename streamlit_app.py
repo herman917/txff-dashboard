@@ -851,7 +851,7 @@ def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
         f'<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;'
         f'font-size:12.5px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};">'
         f'<span style="width:9px;height:9px;border-radius:50%;{dot_style}"></span>'
-        f'{lbl}: {combo}</span></div>'
+        f'{lbl}&nbsp;&nbsp;{combo}</span></div>'
     )
 
 
@@ -1406,7 +1406,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         f'<span style="font-size:16px;font-weight:800;color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>'
         '</div>'
         f'<div style="display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};flex-wrap:wrap;">'
-        f'<span>☯️ 太極共振：波段{res_action}: 週{wk_ph}</span>{wk_dot}<span>&nbsp;日{d_ph}</span>{d_dot}'
+        f'<span>☯️ 太極共振：波段{res_action}&nbsp;&nbsp;週{wk_ph}</span>{wk_dot}<span>&nbsp;日{d_ph}</span>{d_dot}'
         '</div>'
         '</div>'
         '</div>'

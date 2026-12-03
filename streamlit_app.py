@@ -1624,6 +1624,8 @@ st.markdown(
     '<div style="text-align:center;margin-top:24px;padding-top:12px;border-top:1px solid #1e293b;font-size:12px;line-height:1.8;">'
     '<div>👋 <a href="https://herman917.github.io/herman-home/" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;">https://herman917.github.io/herman-home/</a></div>'
     f'<div style="color:#94a3b8;">在線人數: {online_total}</div>'
+    '<div style="color:#64748b;font-size:11.5px;margin-top:4px;">© 2026 Herman｜台股陰陽波段觀測系統 · 本系統演算法、介面設計與內容受著作權及智慧財產權法保護，未經授權禁止重製、轉載或商業使用</div>'
+    '<div style="color:#475569;font-size:11px;">※ 本站數據與指標僅供學術與技術研究參考，不構成任何投資建議，交易風險與盈虧請自行評估負擔。</div>'
     '</div>',
     unsafe_allow_html=True,
 )

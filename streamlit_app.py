@@ -1306,25 +1306,34 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         candles_by_tf=snap["candles_by_tf"],
         current_price=quote["price"],
     )
-    taiji_res = evaluate_taiji_resonance(timeframes)
-    res_colors = {
-        "bull": ("rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.5)"),
-        "bear": ("rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.5)"),
-        "warn": ("rgba(245,158,11,0.22)", "#fde68a", "rgba(245,158,11,0.5)"),
-        "neutral": ("rgba(51,65,85,0.4)", "#cbd5e1", "rgba(100,116,139,0.4)"),
-    }
-    res_bg, res_fg, res_bd = res_colors.get(taiji_res["tone"], res_colors["neutral"])
+    yy_top = _compute_yinyang_index(timeframes)
+    wk_ph = yy_top["phases"]["1wk"]["phase"]
+    d_ph = yy_top["phases"]["1d"]["phase"]
 
-    def _sign_dot(s: int) -> str:
-        if s > 0:
+    if wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽"):
+        res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "作多"
+    elif wk_ph == "陰動" and d_ph in ("陽", "在陽"):
+        res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "偏多"
+    elif wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰"):
+        res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "作空"
+    elif wk_ph == "陽動" and d_ph in ("陰", "在陰"):
+        res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "偏空"
+    else:
+        res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "觀望"
+
+    def _phase_dot(ph: str) -> str:
+        if ph in ("陽", "在陽"):
             return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f43f5e;box-shadow:0 0 8px #f43f5e;vertical-align:middle;margin:0 2px;"></span>'
-        if s < 0:
+        if ph == "陰動":
+            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);vertical-align:middle;margin:0 2px;"></span>'
+        if ph == "陽動":
+            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);vertical-align:middle;margin:0 2px;"></span>'
+        if ph in ("陰", "在陰"):
             return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;vertical-align:middle;margin:0 2px;"></span>'
         return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#94a3b8;vertical-align:middle;margin:0 2px;"></span>'
 
-    wk_dot = _sign_dot(taiji_res.get("wk_sign", 0))
-    d_dot = _sign_dot(taiji_res.get("d_sign", 0))
-    res_action = taiji_res.get("action", "")
+    wk_dot = _phase_dot(wk_ph)
+    d_dot = _phase_dot(d_ph)
 
     chg = quote["change"]
     chg_pct = quote["change_pct"]

@@ -680,6 +680,38 @@ def evaluate_taiji_resonance(timeframes: List[Dict[str, Any]]) -> Dict[str, Any]
     return {"code": "neutral", "action": "盤整觀望", "label": "週/日盤整觀望", "tone": "neutral", "wk_sign": wk_sign, "d_sign": d_sign}
 
 
+def calculate_dynamic_threshold(
+    candles: List[Dict[str, Any]],
+    base_threshold: float,
+    period: int = 14,
+    k: float = 0.9,
+) -> float:
+    """依 ATR(14) 波動率動態縮放轉折過濾閾值，夾限於 [0.85x, 1.35x] 基準值"""
+    if base_threshold <= 0 or len(candles) < period + 1:
+        return base_threshold
+    trs: List[float] = []
+    for i in range(1, len(candles)):
+        h, l, pc = candles[i]["high"], candles[i]["low"], candles[i - 1]["close"]
+        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+    atr = sum(trs[-period:]) / period
+    last_close = candles[-1]["close"]
+    if last_close <= 0:
+        return base_threshold
+    atr_pct = atr / last_close
+    return round(max(base_threshold * 0.85, min(base_threshold * 1.35, atr_pct * k)), 4)
+
+
+def calculate_ma20_status(
+    candles: List[Dict[str, Any]],
+    current_price: float,
+) -> Optional[Dict[str, Any]]:
+    """計算最近 20 根收盤價均線 (20T) 與目前價格相對位置"""
+    if len(candles) < 20 or current_price <= 0:
+        return None
+    ma20 = round(sum(c["close"] for c in candles[-20:]) / 20.0, 2)
+    return {"ma20": ma20, "above": current_price >= ma20}
+
+
 def evaluate_all_timeframes(
     candles_by_tf: Dict[str, List[Dict[str, Any]]],
     current_price: float,
@@ -688,19 +720,23 @@ def evaluate_all_timeframes(
     """
     針對 7 個時框獨立計算 ZigZag 前波高低點、比例位置與多空陰陽狀態。
     """
+    use_dynamic = thresholds is None
     active_thresholds = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
     results: List[Dict[str, Any]] = []
 
     for tf_cfg in TIMEFRAME_CONFIG:
         tf_key = tf_cfg["key"]
         tf_label = tf_cfg["label"]
-        threshold = active_thresholds.get(tf_key, tf_cfg["default_threshold"])
+        base_th = active_thresholds.get(tf_key, tf_cfg["default_threshold"])
         candles = candles_by_tf.get(tf_key, [])
 
         # 所有指標判定（ZigZag 轉折、連紅/連黑陰陽狀態、反轉型態）皆須等 K 線收線完成才算確認
         confirmed_candles = candles
         if candles and not _is_candle_completed(candles[-1]["timestamp"], tf_key):
             confirmed_candles = candles[:-1]
+
+        threshold = calculate_dynamic_threshold(confirmed_candles, base_th) if use_dynamic else base_th
+        ma20_info = calculate_ma20_status(confirmed_candles, current_price)
 
         swing_high, swing_low, is_fallback = calculate_zigzag_pivots(confirmed_candles, threshold)
         ratio_info = calculate_price_ratio(current_price, swing_high, swing_low)
@@ -763,6 +799,7 @@ def evaluate_all_timeframes(
             "forming_color": forming_color,
             "mini_candles": mini_candles,
             "chart_markers": chart_markers,
+            "ma20": ma20_info,
         })
 
     return results

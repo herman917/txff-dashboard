@@ -15,6 +15,7 @@ from crawler import TaiexMarketService, get_bucket_start_ts
 from indicators import (
     DEFAULT_THRESHOLDS,
     _run_wave_state_machine,
+    calculate_dynamic_threshold,
     evaluate_all_timeframes,
     evaluate_taiji_resonance,
 )
@@ -293,23 +294,35 @@ def _build_wave_series(candles: list, threshold: float) -> list:
     return series
 
 
+def _calc_ma20_series(candles: list) -> list:
+    out, s = [], 0.0
+    for i, c in enumerate(candles):
+        s += c["close"]
+        if i >= 20:
+            s -= candles[i - 20]["close"]
+        out.append((s / 20.0) if i >= 19 else None)
+    return out
+
+
 def _simulate_3m_lots_backtest(
     timeline: list,
     cutoff_ts: int,
 ) -> Dict[str, object]:
-    """依 (在陽+在陽=+2 / 陰動+在陽=+1 / 在陰+在陰=-2 / 陽動+在陰=-1 / 其餘=0) 模擬近 3 個月口數進出"""
+    """依 (在陽+在陽=+2(未站20MA降+1) / 陰動+在陽=+1 / 在陰+在陰=-2(未破20MA降-1) / 陽動+在陰=-1 / 其餘=0) 模擬近 3 個月口數進出"""
     lots = 0
     avg_entry = 0.0
     closed_pnls = []
-    for ts, close, b_ph, s_ph in timeline:
+    for item in timeline:
+        ts, close, b_ph, s_ph = item[0], item[1], item[2], item[3]
+        ma20 = item[4] if len(item) > 4 else None
         if ts < cutoff_ts:
             continue
         if b_ph == "在陽" and s_ph == "在陽":
-            tgt = 2
+            tgt = 2 if (ma20 is None or close >= ma20) else 1
         elif b_ph == "陰動" and s_ph == "在陽":
             tgt = 1
         elif b_ph == "在陰" and s_ph == "在陰":
-            tgt = -2
+            tgt = -2 if (ma20 is None or close <= ma20) else -1
         elif b_ph == "陽動" and s_ph == "在陰":
             tgt = -1
         else:
@@ -354,7 +367,7 @@ def _simulate_3m_lots_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 3) -> Dict[str, object]:
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 4) -> Dict[str, object]:
     """計算近 3 個月（最多 60 交易日 / ~90 日曆天）波段與短線回測數據，每日 05:20 / 14:00 更新"""
     import time
     from datetime import datetime, timedelta, timezone
@@ -390,9 +403,14 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 3) -> Dict[str, objec
     end_date = now_tw.strftime("%Y-%m-%d")
 
     candles_1wk = TaiexMarketService._resample_candles(candles_1d, "1wk", align_0845=False)
-    states_1wk = _build_wave_series(candles_1wk, DEFAULT_THRESHOLDS["1wk"])
-    states_1d = _build_wave_series(candles_1d, DEFAULT_THRESHOLDS["1d"])
-    states_30m = _build_wave_series(candles_30m, DEFAULT_THRESHOLDS["30m"])
+    th_1wk = calculate_dynamic_threshold(candles_1wk, DEFAULT_THRESHOLDS["1wk"])
+    th_1d = calculate_dynamic_threshold(candles_1d, DEFAULT_THRESHOLDS["1d"])
+    th_30m = calculate_dynamic_threshold(candles_30m, DEFAULT_THRESHOLDS["30m"])
+    states_1wk = _build_wave_series(candles_1wk, th_1wk)
+    states_1d = _build_wave_series(candles_1d, th_1d)
+    states_30m = _build_wave_series(candles_30m, th_30m)
+    ma20_1d = _calc_ma20_series(candles_1d)
+    ma20_30m = _calc_ma20_series(candles_30m)
 
     def _phase_of(confirmed_state: int, forming_dir: int) -> str:
         if confirmed_state == 1:
@@ -418,7 +436,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 3) -> Dict[str, objec
         prev_w_st = states_1wk[w_idx - 1] if (w_idx is not None and w_idx > 0) else 0
         w_open = wk_open_by_bts.get(wb, c["open"])
         w_fdir = 1 if c["close"] > w_open else (-1 if c["close"] < w_open else 0)
-        swing_tl.append((ts, c["close"], _phase_of(prev_w_st, w_fdir), _phase_of(states_1d[i], 0)))
+        swing_tl.append((ts, c["close"], _phase_of(prev_w_st, w_fdir), _phase_of(states_1d[i], 0), ma20_1d[i]))
 
     day_open_by_date = {}
     for c in candles_30m:
@@ -434,7 +452,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 3) -> Dict[str, objec
         prev_d_st = states_1d[d_idx - 1] if (d_idx is not None and d_idx > 0) else 0
         d_open = day_open_by_date.get(d, c["open"])
         d_fdir = 1 if c["close"] > d_open else (-1 if c["close"] < d_open else 0)
-        short_tl.append((ts, c["close"], _phase_of(prev_d_st, d_fdir), _phase_of(states_30m[i], 0)))
+        short_tl.append((ts, c["close"], _phase_of(prev_d_st, d_fdir), _phase_of(states_30m[i], 0), ma20_30m[i]))
 
     swing_res = _simulate_3m_lots_backtest(swing_tl, cutoff_ts)
     short_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts)
@@ -544,19 +562,33 @@ top_bar_ph.markdown(
 )
 
 with st.expander("🔍 太極選股", expanded=False):
-    qc1, qc2 = st.columns([1, 1])
+    qc1, qc2, qc3 = st.columns([1, 1, 1])
     with qc1:
         chk_swing_bull = st.checkbox("波段作多", value=False, help="週在陽 ＋ 日在陽")
     with qc2:
+        chk_bias_bull = st.checkbox("波段偏多", value=False, help="週陰動 ＋ 日在陽")
+    with qc3:
         chk_short_bull = st.checkbox("短線作多", value=False, help="日在陽 ＋ 30分在陽")
 
-    qc3, qc4 = st.columns([1, 1])
-    with qc3:
-        chk_swing_bear = st.checkbox("波段作空", value=False, help="週在陰 ＋ 日在陰")
+    qc4, qc5, qc6 = st.columns([1, 1, 1])
     with qc4:
+        chk_swing_bear = st.checkbox("波段作空", value=False, help="週在陰 ＋ 日在陰")
+    with qc5:
+        chk_bias_bear = st.checkbox("波段偏空", value=False, help="週陽動 ＋ 日在陰")
+    with qc6:
         chk_short_bear = st.checkbox("短線作空", value=False, help="日在陰 ＋ 30分在陰")
 
-    scan_clicked = st.button("開始查詢", use_container_width=True)
+    ql1, ql2 = st.columns([1.1, 1.4])
+    with ql1:
+        min_lots_opt = st.selectbox(
+            "最低成交張數",
+            options=[0, 1000, 3000, 5000, 10000],
+            index=1,
+            format_func=lambda x: "不限" if x == 0 else f"≥ {x:,} 張",
+        )
+    with ql2:
+        scan_clicked = st.button("開始查詢", use_container_width=True)
+
     need_30m = chk_short_bull or chk_short_bear
 
     if scan_clicked:
@@ -577,22 +609,36 @@ with st.expander("🔍 太極選股", expanded=False):
         has_30m_data = bool(st.session_state.get("screener_has_30m")) and any(
             r.get("30分狀態") for r in all_rows
         )
-        any_selected = chk_swing_bull or chk_short_bull or chk_swing_bear or chk_short_bear
+        any_selected = (
+            chk_swing_bull
+            or chk_bias_bull
+            or chk_short_bull
+            or chk_swing_bear
+            or chk_bias_bear
+            or chk_short_bear
+        )
         if need_30m and not has_30m_data:
             st.info("已勾選短線條件，請點選「開始查詢」載入 30分K 資料。")
 
         filtered = []
         for r in all_rows:
+            if (r.get("成交張數") or 0) < min_lots_opt:
+                continue
+            wk_ph = r.get("週陰陽態") or ("在陽" if r["週狀態"] == "陽" else ("在陰" if r["週狀態"] == "陰" else "盤整"))
             is_swing_bull = (r["週狀態"] == "陽") and (r["日狀態"] == "陽")
+            is_bias_bull = (wk_ph == "陰動") and (r["日狀態"] == "陽")
             is_short_bull = (r["日狀態"] == "陽") and (r.get("30分狀態") == "陽")
             is_swing_bear = (r["週狀態"] == "陰") and (r["日狀態"] == "陰")
+            is_bias_bear = (wk_ph == "陽動") and (r["日狀態"] == "陰")
             is_short_bear = (r["日狀態"] == "陰") and (r.get("30分狀態") == "陰")
 
             if any_selected:
                 matched_cond = (
                     (chk_swing_bull and is_swing_bull)
+                    or (chk_bias_bull and is_bias_bull)
                     or (chk_short_bull and is_short_bull)
                     or (chk_swing_bear and is_swing_bear)
+                    or (chk_bias_bear and is_bias_bear)
                     or (chk_short_bear and is_short_bear)
                 )
                 if not matched_cond:
@@ -817,26 +863,26 @@ def _phase_dot(ph: str) -> str:
     return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;vertical-align:middle;margin:0 2px;"></span>'
 
 
-def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
-    """產生操作建議膠囊（在陽+在陽=作多 / 陰動+在陽=偏多 / 在陰+在陰=作空 / 陽動+在陰=偏空 / 其餘觀望）"""
-    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽"):
+def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str, ma20_above=None) -> str:
+    """產生操作建議膠囊（在陽+在陽=作多 / 陰動+在陽或未站20MA=偏多 / 在陰+在陰=作空 / 陽動+在陰或未破20MA=偏空 / 其餘觀望）"""
+    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is not False:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
             f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
             "box-shadow:0 0 10px rgba(244,63,94,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
-    elif st1 == "陰動" and st2 in ("陽", "在陽"):
+    elif (st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is False) or (st1 == "陰動" and st2 in ("陽", "在陽")):
         lbl, fg, bg, bd, glow = (
             f"{prefix}偏多", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
         )
         dot_style = "background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);"
-    elif st1 in ("陰", "在陰") and st2 in ("陰", "在陰"):
+    elif st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is not True:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
             f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
             "box-shadow:0 0 10px rgba(16,185,129,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
-    elif st1 == "陽動" and st2 in ("陰", "在陰"):
+    elif (st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is True) or (st1 == "陽動" and st2 in ("陰", "在陰")):
         lbl, fg, bg, bd, glow = (
             f"{prefix}偏空", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
         )
@@ -866,11 +912,17 @@ def _render_yinyang_index_card(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
+    tf_map_local = {t["timeframe"]: t for t in timeframes}
+    ma20_1d_above = (tf_map_local.get("1d", {}).get("ma20") or {}).get("above")
+    ma20_30m_above = (tf_map_local.get("30m", {}).get("ma20") or {}).get("above")
+
     badge_30m_html = _in_chart_action_badge(
-        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}"
+        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}",
+        ma20_above=ma20_30m_above,
     )
     badge_1d_html = _in_chart_action_badge(
-        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}"
+        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}",
+        ma20_above=ma20_1d_above,
     )
 
     sc = yy["score"]
@@ -944,11 +996,17 @@ def _render_matrix_component(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
+    tf_map_local = {t["timeframe"]: t for t in timeframes}
+    ma20_1d_above = (tf_map_local.get("1d", {}).get("ma20") or {}).get("above")
+    ma20_30m_above = (tf_map_local.get("30m", {}).get("ma20") or {}).get("above")
+
     badge_30m_html = _in_chart_action_badge(
-        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}"
+        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}",
+        ma20_above=ma20_30m_above,
     )
     badge_1d_html = _in_chart_action_badge(
-        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}"
+        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}",
+        ma20_above=ma20_1d_above,
     )
 
     rows_html = []
@@ -1359,14 +1417,16 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     yy_top = _compute_yinyang_index(timeframes)
     wk_ph = yy_top["phases"]["1wk"]["phase"]
     d_ph = yy_top["phases"]["1d"]["phase"]
+    tf_map_top = {t["timeframe"]: t for t in timeframes}
+    ma20_1d_above = (tf_map_top.get("1d", {}).get("ma20") or {}).get("above")
 
-    if wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽"):
+    if wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is not False:
         res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "作多"
-    elif wk_ph == "陰動" and d_ph in ("陽", "在陽"):
+    elif (wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is False) or (wk_ph == "陰動" and d_ph in ("陽", "在陽")):
         res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "偏多"
-    elif wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰"):
+    elif wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is not True:
         res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "作空"
-    elif wk_ph == "陽動" and d_ph in ("陰", "在陰"):
+    elif (wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is True) or (wk_ph == "陽動" and d_ph in ("陰", "在陰")):
         res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "偏空"
     else:
         res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "觀望"
@@ -1445,7 +1505,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         )
 
     with st.expander("📊 近 3 個月回測數據（每日 05:20 / 14:00 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=3)
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=4)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:

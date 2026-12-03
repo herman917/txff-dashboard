@@ -1494,6 +1494,17 @@ class TaiexMarketService:
                     bars = rev.get("bars_ago")
                 return pat, bars
 
+            def _tf_phase(tf_obj: Dict[str, Any], conf_status: str) -> str:
+                mini = tf_obj.get("mini_candles") or []
+                fc = mini[-1] if (mini and mini[-1].get("forming")) else None
+                if conf_status == "陽":
+                    return "陽動" if (fc and fc.get("c", 0) < fc.get("o", 0)) else "在陽"
+                if conf_status == "陰":
+                    return "陰動" if (fc and fc.get("c", 0) > fc.get("o", 0)) else "在陰"
+                return "盤整"
+
+            wk_phase = _tf_phase(wk_tf, wk_status)
+            d_phase = _tf_phase(d_tf, d_status)
             wk_pat, wk_bars = _rev_pat(wk_tf)
             d_pat, d_bars = _rev_pat(d_tf)
             m30_pat, m30_bars = _rev_pat(m30_tf) if include_30m else ("", None)
@@ -1506,10 +1517,12 @@ class TaiexMarketService:
                 "漲跌": round(r["change"], 2) if r["change"] is not None else None,
                 "成交張數": r["lots"],
                 "週狀態": wk_status,
+                "週陰陽態": wk_phase,
                 "週型態名": wk_pat,
                 "週距今": wk_bars,
                 "週型態": f"{wk_pat} ({wk_bars}T前)" if (wk_pat and wk_bars is not None) else wk_pat,
                 "日狀態": d_status,
+                "日陰陽態": d_phase,
                 "日型態名": d_pat,
                 "日距今": d_bars,
                 "日型態": f"{d_pat} ({d_bars}T前)" if (d_pat and d_bars is not None) else d_pat,

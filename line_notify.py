@@ -2,7 +2,7 @@
 台股陰陽觀測 - LINE Messaging API 定時推播腳本 (line_notify.py)
 規則：
 1. 盤中 09:00 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
-2. 若 30分 / 日 / 週 狀態或操作訊號（作多 / 作空 / 觀望）剛切換 -> 立即推播。
+2. 若 30分 / 日 / 週 狀態或共振狀態（雙陽共振 / 雙陰共振 / 中性觀望等）剛切換 -> 立即推播。
 3. 定時推播 LIVE：09:10, 11:10, 13:20（容許排程延遲 29 分鐘內補發，同一時段不重複）。
 """
 
@@ -50,16 +50,16 @@ def _match_fixed_slot(now: datetime) -> Optional[str]:
     return None
 
 
-def _action_label(st1: str, st2: str, prefix: str = "") -> str:
-    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽"):
-        return f"🔴 {prefix}作多"
-    if st1 == "陰動" and st2 in ("陽", "在陽"):
-        return f"🟠 {prefix}偏多"
-    if st1 in ("陰", "在陰") and st2 in ("陰", "在陰"):
-        return f"🟢 {prefix}作空"
-    if st1 == "陽動" and st2 in ("陰", "在陰"):
-        return f"🔵 {prefix}偏空"
-    return f"⚪ {prefix}觀望"
+def _action_label(st1: str, st2: str, prefix: str = "", ma20_above: Optional[bool] = None) -> str:
+    if st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is not False:
+        return f"🔴 {prefix}雙陽共振"
+    if (st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is False) or (st1 == "陰動" and st2 in ("陽", "在陽")):
+        return f"🟠 {prefix}轉陽警戒"
+    if st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is not True:
+        return f"🟢 {prefix}雙陰共振"
+    if (st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is True) or (st1 == "陽動" and st2 in ("陰", "在陰")):
+        return f"🔵 {prefix}轉陰警戒"
+    return f"⚪ {prefix}中性觀望"
 
 
 def _resolve_phase_state(tf: Dict[str, Any]) -> Dict[str, Any]:
@@ -196,8 +196,10 @@ def _build_message(
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
-    swing_op = _action_label(wk_ph, d_ph)
-    short_op = _action_label(d_ph, m30_ph)
+    ma20_1d_above = (tf_1d.get("ma20") or {}).get("above")
+    ma20_30m_above = (tf_30.get("ma20") or {}).get("above")
+    swing_op = _action_label(wk_ph, d_ph, ma20_above=ma20_1d_above)
+    short_op = _action_label(d_ph, m30_ph, ma20_above=ma20_30m_above)
 
     chg = quote.get("change") or 0.0
     chg_pct = quote.get("change_pct") or 0.0
@@ -278,6 +280,8 @@ def _build_message(
                 .replace("⚪", "")
                 .replace("🔴 ", "")
                 .replace("🟢 ", "")
+                .replace("🟠 ", "")
+                .replace("🔵 ", "")
                 .replace("短線", "")
                 .strip()
             )
@@ -290,9 +294,9 @@ def _build_message(
         full_txt = f"{cur_op}（{combo}）{prev_note}"
         col = "#0f172a"
         if changed:
-            if "作多" in cur_op:
+            if "雙陽共振" in cur_op:
                 col = "#dc2626"
-            elif "作空" in cur_op:
+            elif "雙陰共振" in cur_op:
                 col = "#059669"
         box = {
             "type": "box",

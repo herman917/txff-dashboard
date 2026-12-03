@@ -351,7 +351,7 @@ def _simulate_3m_lots_backtest(
     wins = sum(1 for p in closed_pnls if p > 0)
     win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
     total_pts = round(sum(closed_pnls), 1)
-    open_dir = f"多 {lots} 口" if lots > 0 else (f"空 {abs(lots)} 口" if lots < 0 else "")
+    open_dir = "雙陽統計中" if lots == 2 else ("轉陽警戒統計中" if lots == 1 else ("雙陰統計中" if lots == -2 else ("轉陰警戒統計中" if lots == -1 else "")))
     open_pts = 0.0
     if lots != 0 and timeline:
         last_close = timeline[-1][1]
@@ -578,19 +578,19 @@ top_bar_ph.markdown(
 with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1])
     with qc1:
-        chk_swing_bull = st.checkbox("波段作多", value=False, help="週在陽 ＋ 日在陽")
+        chk_swing_bull = st.checkbox("波段雙陽共振", value=False, help="週在陽 ＋ 日在陽")
     with qc2:
-        chk_bias_bull = st.checkbox("波段偏多", value=False, help="週陰動 ＋ 日在陽")
+        chk_bias_bull = st.checkbox("波段轉陽警戒", value=False, help="週陰動 ＋ 日在陽")
     with qc3:
-        chk_short_bull = st.checkbox("短線作多", value=False, help="日在陽 ＋ 30分在陽")
+        chk_short_bull = st.checkbox("短線雙陽共振", value=False, help="日在陽 ＋ 30分在陽")
 
     qc4, qc5, qc6 = st.columns([1, 1, 1])
     with qc4:
-        chk_swing_bear = st.checkbox("波段作空", value=False, help="週在陰 ＋ 日在陰")
+        chk_swing_bear = st.checkbox("波段雙陰共振", value=False, help="週在陰 ＋ 日在陰")
     with qc5:
-        chk_bias_bear = st.checkbox("波段偏空", value=False, help="週陽動 ＋ 日在陰")
+        chk_bias_bear = st.checkbox("波段轉陰警戒", value=False, help="週陽動 ＋ 日在陰")
     with qc6:
-        chk_short_bear = st.checkbox("短線作空", value=False, help="日在陰 ＋ 30分在陰")
+        chk_short_bear = st.checkbox("短線雙陰共振", value=False, help="日在陰 ＋ 30分在陰")
 
     ql1, ql2 = st.columns([1.1, 1.4])
     with ql1:
@@ -878,32 +878,32 @@ def _phase_dot(ph: str) -> str:
 
 
 def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str, ma20_above=None) -> str:
-    """產生操作建議膠囊（在陽+在陽=作多 / 陰動+在陽或未站20MA=偏多 / 在陰+在陰=作空 / 陽動+在陰或未破20MA=偏空 / 其餘觀望）"""
+    """產生客觀共振狀態膠囊（雙陽共振 / 轉陽警戒 / 雙陰共振 / 轉陰警戒 / 中性觀望）"""
     if st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is not False:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
-            f"{prefix}作多", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
+            f"{prefix}雙陽共振", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
             "box-shadow:0 0 10px rgba(244,63,94,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
     elif (st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is False) or (st1 == "陰動" and st2 in ("陽", "在陽")):
         lbl, fg, bg, bd, glow = (
-            f"{prefix}偏多", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
+            f"{prefix}轉陽警戒", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
         )
         dot_style = "background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);"
     elif st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is not True:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
-            f"{prefix}作空", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
+            f"{prefix}雙陰共振", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
             "box-shadow:0 0 10px rgba(16,185,129,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
     elif (st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is True) or (st1 == "陽動" and st2 in ("陰", "在陰")):
         lbl, fg, bg, bd, glow = (
-            f"{prefix}偏空", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
+            f"{prefix}轉陰警戒", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
         )
         dot_style = "background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);"
     else:
         lbl, fg, bg, bd, glow = (
-            f"{prefix}觀望", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)", ""
+            f"{prefix}中性觀望", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)", ""
         )
         dot_style = "background:#f8fafc;box-shadow:0 0 6px #f8fafc;"
     return (
@@ -1435,15 +1435,15 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     ma20_1d_above = (tf_map_top.get("1d", {}).get("ma20") or {}).get("above")
 
     if wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is not False:
-        res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "作多"
+        res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "雙陽共振"
     elif (wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is False) or (wk_ph == "陰動" and d_ph in ("陽", "在陽")):
-        res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "偏多"
+        res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "轉陽警戒"
     elif wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is not True:
-        res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "作空"
+        res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "雙陰共振"
     elif (wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is True) or (wk_ph == "陽動" and d_ph in ("陰", "在陰")):
-        res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "偏空"
+        res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "轉陰警戒"
     else:
-        res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "觀望"
+        res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "中性觀望"
 
     wk_dot = _phase_dot(wk_ph)
     d_dot = _phase_dot(d_ph)
@@ -1493,25 +1493,26 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     # 3. 多週期 K 線區（30分 / 日 / 週）收合方塊
     with st.expander("📈 多週期 K 線圖（30分 / 日 / 週）", expanded=False):
         _render_matrix_component(timeframes)
-    with st.expander("📖 陰陽說明與操作策略", expanded=False):
+    with st.expander("📖 陰陽說明與指標架構", expanded=False):
         st.markdown(
             f"""<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.6;color:#cbd5e1;">
-<div><b style="color:#f8fafc;">陰陽狀態：</b>太極波段延續（轉陽後維持【陽】、轉陰後維持【陰】，若新轉向振幅未達閾值則歸為【盤整】）。</div>
-<div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>觸發轉陽型態（連2陽K/突破轉陰高點/鎚子/吞噬/貫穿/島型反轉/破底翻），其中連2陽K須收盤高於前根收盤價（防假陽）。</div>
-<div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>觸發轉陰型態（連2陰K/跌破轉陽低點/流星/吊人/吞噬/烏雲罩日/島型反轉/假突破翻黑），其中連2陰K須收盤低於前根收盤價（防假陰）。</div>
-<div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；轉折過濾閾值為 30分 0.6% / 日 3.0% / 週 4.0%，亮燈持續至反向轉折或進入盤整為止。</div>
+<div><b style="color:#f8fafc;">陰陽狀態：</b>五段波段狀態追蹤（確認轉陽維持【在陽】、確認轉陰維持【在陰】；未收線 K 棒逆向時標記為【陽動／陰動】，振幅未達閾值則歸為【盤整】）。</div>
+<div><b style="color:#fda4af;">▲轉陽亮紅燈：</b>觸發轉陽型態（連2陽K/突破轉陰高點/鎚子/吞噬/貫穿/島型反轉/破底翻），其中連2陽K須收盤高於前根收盤價。</div>
+<div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>觸發轉陰型態（連2陰K/跌破轉陽低點/流星/吊人/吞噬/烏雲罩日/島型反轉/假突破翻黑），其中連2陰K須收盤低於前根收盤價。</div>
+<div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；轉折過濾閾值依 ATR 波動率於基準值（30分 0.6% / 日 3.0% / 週 4.0%）之 0.85x~1.35x 動態調整。</div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">操作策略建議（週線濾網）：</b></div>
-  <div><span style="color:#fb7185;font-weight:800;">● 作多（紅燈）：</span>週在【陽】且日在【陽】（日剛轉陽進場，日轉陰平倉）。</div>
-  <div><span style="color:#34d399;font-weight:800;">● 作空（綠燈）：</span>週在【陰】且日在【陰】（日剛轉陰進場，日轉陽平倉）。</div>
-  <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>週與日不同向（如週陰日陽、週陽日陰）或盤整時空手觀望，不逆勢摸底或追空。</div>
-  <div style="margin-top:4px;color:#cbd5e1;"><b style="color:#f8fafc;">⚡ 短線燈號（30分圖上方）：</b>日在【陽】且 30分在【陽】→ 作多（正2）；日在【陰】且 30分在【陰】→ 作空（反1）；不同向則觀望。</div>
+  <div><b style="color:#f8fafc;">多週期共振邏輯（週線／日線濾網）：</b></div>
+  <div><span style="color:#fb7185;font-weight:800;">● 雙陽共振（紅燈）：</span>大週期【在陽】且執行週期【在陽】並站上 20T 均線。</div>
+  <div><span style="color:#fdba74;font-weight:800;">◐ 轉陽警戒（橘燈）：</span>大週期【陰動】搭配執行週期【在陽】，或雙陽尚未站上 20T 均線。</div>
+  <div><span style="color:#34d399;font-weight:800;">● 雙陰共振（綠燈）：</span>大週期【在陰】且執行週期【在陰】並位於 20T 均線下方。</div>
+  <div><span style="color:#5eead4;font-weight:800;">◑ 轉陰警戒（青燈）：</span>大週期【陽動】搭配執行週期【在陰】，或雙陰尚未跌破 20T 均線。</div>
+  <div><span style="color:#f8fafc;font-weight:800;">● 中性觀望（白燈）：</span>大小週期方向分歧或處於盤整區間。</div>
 </div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">理論說明 (融合三大經典趨勢交易架構)：</b></div>
-  <div>1. <b>酒田戰法（Steve Nison K線型態）：</b>以鎚子、吞噬、貫穿、烏雲罩日、島型反轉等捕捉轉折點。</div>
-  <div>2. <b>三重濾網（Alexander Elder 多週期濾網）：</b>以「週定多空、日找進出」（或日定方向、30分進出），大週期不同向即觀望，濾除逆勢陷阱。</div>
-  <div>3. <b>結構突破追蹤（Trend Following）：</b>轉陽後未跌破關鍵低點前持續抱波段，突破轉陰高點或跌破轉陽低點才切換方向。</div>
+  <div><b style="color:#f8fafc;">理論說明 (融合三大經典技術分析架構)：</b></div>
+  <div>1. <b>酒田戰法（Steve Nison K線型態）：</b>以鎚子、吞噬、貫穿、烏雲罩日、島型反轉等量化識別轉折點。</div>
+  <div>2. <b>三重濾網（Alexander Elder 多週期濾網）：</b>以「週與日」及「日與30分」比對大小週期同向性，標記分歧狀態。</div>
+  <div>3. <b>結構突破追蹤（Trend Following）：</b>依據關鍵高低點突破或跌破，動態切換狀態機標記。</div>
 </div>
 {_pattern_legend_html()}
 </div>""",
@@ -1573,10 +1574,10 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             bt_html = (
                 '<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;">'
                 '<div style="padding:8px 10px;margin-bottom:10px;background:#020617;border:1px solid #334155;border-radius:8px;font-size:12.5px;line-height:1.65;color:#cbd5e1;">'
-                '<div><b style="color:#f8fafc;">操作策略：</b></div>'
-                '<div>作多 / 作空：在陽+在陽（+2 口）、在陰+在陰（-2 口）</div>'
-                '<div>偏多 / 偏空：陰動+在陽（+1 口）、陽動+在陰（-1 口）</div>'
-                '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 操作台指期風險高，建議按照其陰陽轉換狀態，操作 ETF 或個股，且減少槓桿操作</div>'
+                '<div><b style="color:#f8fafc;">回測統計條件（歷史 K 線模型）：</b></div>'
+                '<div>雙陽 / 雙陰共振（同向且符 20T 均線）：標準化權重 2 單位</div>'
+                '<div>轉陽 / 轉陰警戒（陰動／陽動或未符 20T 均線）：標準化權重 1 單位</div>'
+                '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 工具僅呈現使用者設定之技術條件與歷史 K 線統計數據，不構成任何買賣指示或投資建議。</div>'
                 '</div>'
                 f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
                 '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
@@ -1586,10 +1587,10 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '<th style="padding:6px 12px;text-align:center;">勝率</th>'
                 '<th style="padding:6px 12px;text-align:right;">報酬點數</th>'
                 '</tr></thead><tbody>'
-                + _row_html("波段操作", "週線濾網 ＋ 日線進出", bt["swing"])
-                + _row_html("短線操作", "日線濾網 ＋ 30分進出", bt["short"])
+                + _row_html("波段統計", "週線濾網 ＋ 日線條件", bt["swing"])
+                + _row_html("短線統計", "日線濾網 ＋ 30分條件", bt["short"])
                 + '</tbody></table>'
-                '<div style="font-size:11.5px;color:#64748b;margin-top:8px;">※ 僅統計已平倉交易（未計入手續費與滑價）；進行中倉位另列參考。</div>'
+                '<div style="font-size:11.5px;color:#64748b;margin-top:8px;">※ 僅統計已結束區間之模型點數（未計交易摩擦成本）；進行中訊號另列參考。</div>'
                 '</div>'
             )
             st.markdown(bt_html, unsafe_allow_html=True)
@@ -1625,7 +1626,7 @@ st.markdown(
     '<div>👋 <a href="https://herman917.github.io/herman-home/" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;">https://herman917.github.io/herman-home/</a></div>'
     f'<div style="color:#94a3b8;">在線人數: {online_total}</div>'
     '<div style="color:#64748b;font-size:11.5px;margin-top:4px;">© 2026 Herman｜台股陰陽波段觀測系統 · 本系統演算法、介面設計與內容受著作權及智慧財產權法保護，未經授權禁止重製、轉載或商業使用</div>'
-    '<div style="color:#475569;font-size:11px;">※ 本站數據與指標僅供學術與技術研究參考，不構成任何投資建議，交易風險與盈虧請自行評估負擔。</div>'
+    '<div style="color:#94a3b8;font-size:11px;margin-top:2px;">訂閱及使用條款：本工具僅呈現使用者設定之技術條件與 K 線歷史統計數據，不構成買賣指示或任何投資建議；所有交易決策、風險與盈虧均由使用者自行評估與負擔。</div>'
     '</div>',
     unsafe_allow_html=True,
 )

@@ -804,6 +804,19 @@ def _compute_yinyang_index(timeframes: list) -> dict:
     }
 
 
+def _phase_dot(ph: str) -> str:
+    """回傳五段陰陽狀態對應圓點 HTML（在陽紅、陰動半綠半紅、陽動半紅半綠、在陰綠、盤整灰）"""
+    if ph in ("陽", "在陽"):
+        return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#f43f5e;box-shadow:0 0 6px #f43f5e;vertical-align:middle;margin:0 2px;"></span>'
+    if ph == "陰動":
+        return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);vertical-align:middle;margin:0 2px;"></span>'
+    if ph == "陽動":
+        return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);vertical-align:middle;margin:0 2px;"></span>'
+    if ph in ("陰", "在陰"):
+        return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#10b981;box-shadow:0 0 6px #10b981;vertical-align:middle;margin:0 2px;"></span>'
+    return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;vertical-align:middle;margin:0 2px;"></span>'
+
+
 def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str) -> str:
     """產生操作建議膠囊（在陽+在陽=作多 / 陰動+在陽=偏多 / 在陰+在陰=作空 / 陽動+在陰=偏空 / 其餘觀望）"""
     if st1 in ("陽", "在陽") and st2 in ("陽", "在陽"):
@@ -853,8 +866,12 @@ def _render_yinyang_index_card(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
-    badge_30m_html = _in_chart_action_badge("短線", d_ph, m30_ph, f"日{d_ph}+30{m30_ph}")
-    badge_1d_html = _in_chart_action_badge("波段", wk_ph, d_ph, f"週{wk_ph}+日{d_ph}")
+    badge_30m_html = _in_chart_action_badge(
+        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}"
+    )
+    badge_1d_html = _in_chart_action_badge(
+        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}"
+    )
 
     sc = yy["score"]
     sc_sign = "+" if sc > 0 else ""
@@ -927,8 +944,12 @@ def _render_matrix_component(timeframes: list) -> None:
     d_ph = phases["1d"]["phase"]
     m30_ph = phases["30m"]["phase"]
 
-    badge_30m_html = _in_chart_action_badge("短線", d_ph, m30_ph, f"日{d_ph}+30{m30_ph}")
-    badge_1d_html = _in_chart_action_badge("波段", wk_ph, d_ph, f"週{wk_ph}+日{d_ph}")
+    badge_30m_html = _in_chart_action_badge(
+        "短線", d_ph, m30_ph, f"日{d_ph}{_phase_dot(d_ph)}&nbsp;&nbsp;30{m30_ph}{_phase_dot(m30_ph)}"
+    )
+    badge_1d_html = _in_chart_action_badge(
+        "波段", wk_ph, d_ph, f"週{wk_ph}{_phase_dot(wk_ph)}&nbsp;&nbsp;日{d_ph}{_phase_dot(d_ph)}"
+    )
 
     rows_html = []
     chart_payload = {}
@@ -1350,17 +1371,6 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     else:
         res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "觀望"
 
-    def _phase_dot(ph: str) -> str:
-        if ph in ("陽", "在陽"):
-            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#f43f5e;box-shadow:0 0 8px #f43f5e;vertical-align:middle;margin:0 2px;"></span>'
-        if ph == "陰動":
-            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);vertical-align:middle;margin:0 2px;"></span>'
-        if ph == "陽動":
-            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);vertical-align:middle;margin:0 2px;"></span>'
-        if ph in ("陰", "在陰"):
-            return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;vertical-align:middle;margin:0 2px;"></span>'
-        return '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#94a3b8;vertical-align:middle;margin:0 2px;"></span>'
-
     wk_dot = _phase_dot(wk_ph)
     d_dot = _phase_dot(d_ph)
 
@@ -1395,8 +1405,8 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         f'<span style="font-size:30px;font-weight:900;color:{price_color};">{_fmt(quote["price"])}</span>'
         f'<span style="font-size:16px;font-weight:800;color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>'
         '</div>'
-        f'<div style="display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};">'
-        f'<span>☯️ 太極共振：週</span>{wk_dot}<span>日</span>{d_dot}<span>{res_action}</span>'
+        f'<div style="display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};flex-wrap:wrap;">'
+        f'<span>☯️ 太極共振：波段{res_action}（週{wk_ph}</span>{wk_dot}<span>&nbsp;日{d_ph}</span>{d_dot}<span>）</span>'
         '</div>'
         '</div>'
         '</div>'

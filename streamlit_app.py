@@ -311,8 +311,9 @@ def _calc_ma20_series(candles: list) -> list:
 def _simulate_3m_lots_backtest(
     timeline: list,
     cutoff_ts: int,
+    mode: str = "multi_tf",
 ) -> Dict[str, object]:
-    """依 (在陽+在陽=+2(未站20MA降+1) / 陰動+在陽=+1 / 在陰+在陰=-2(未破20MA降-1) / 陽動+在陰=-1 / 其餘=0) 模擬近 3 個月口數進出"""
+    """依指定條件模擬近 3 個月口數進出（multi_tf: 雙陽/陰+2、轉陽/陰+1；ma20_30m: 30K 20T均線濾網±1）"""
     lots = 0
     avg_entry = 0.0
     closed_pnls = []
@@ -321,16 +322,24 @@ def _simulate_3m_lots_backtest(
         ma20 = item[4] if len(item) > 4 else None
         if ts < cutoff_ts:
             continue
-        if b_ph == "在陽" and s_ph == "在陽":
-            tgt = 2 if (ma20 is None or close >= ma20) else 1
-        elif b_ph == "陰動" and s_ph == "在陽":
-            tgt = 1
-        elif b_ph == "在陰" and s_ph == "在陰":
-            tgt = -2 if (ma20 is None or close <= ma20) else -1
-        elif b_ph == "陽動" and s_ph == "在陰":
-            tgt = -1
+        if mode == "ma20_30m":
+            if s_ph == "在陽" and (ma20 is None or close >= ma20):
+                tgt = 1
+            elif s_ph == "在陰" and (ma20 is None or close <= ma20):
+                tgt = -1
+            else:
+                tgt = 0
         else:
-            tgt = 0
+            if b_ph == "在陽" and s_ph == "在陽":
+                tgt = 2 if (ma20 is None or close >= ma20) else 1
+            elif b_ph == "陰動" and s_ph == "在陽":
+                tgt = 1
+            elif b_ph == "在陰" and s_ph == "在陰":
+                tgt = -2 if (ma20 is None or close <= ma20) else -1
+            elif b_ph == "陽動" and s_ph == "在陰":
+                tgt = -1
+            else:
+                tgt = 0
 
         if tgt == lots:
             continue
@@ -355,7 +364,10 @@ def _simulate_3m_lots_backtest(
     wins = sum(1 for p in closed_pnls if p > 0)
     win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
     total_pts = round(sum(closed_pnls), 1)
-    open_dir = "雙陽統計中" if lots == 2 else ("轉陽統計中" if lots == 1 else ("雙陰統計中" if lots == -2 else ("轉陰統計中" if lots == -1 else "")))
+    if mode == "ma20_30m":
+        open_dir = "在陽統計中" if lots > 0 else ("在陰統計中" if lots < 0 else "")
+    else:
+        open_dir = "雙陽統計中" if lots == 2 else ("轉陽統計中" if lots == 1 else ("雙陰統計中" if lots == -2 else ("轉陰統計中" if lots == -1 else "")))
     open_pts = 0.0
     if lots != 0 and timeline:
         last_close = timeline[-1][1]
@@ -371,7 +383,7 @@ def _simulate_3m_lots_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 6) -> Dict[str, object]:
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, object]:
     """計算近 3 個月（最多 60 交易日 / ~90 日曆天）台指期 (TXFF) 波段與短線回測數據，週一至五 06:50 / 13:50 更新"""
     import time
     from datetime import datetime, timedelta, timezone
@@ -474,6 +486,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 6) -> Dict[str, objec
 
     swing_res = _simulate_3m_lots_backtest(swing_tl, cutoff_ts)
     short_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts)
+    ma20_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts, mode="ma20_30m")
 
     # 計算相對於前一次更新基準（06:50 <-> 13:50）的筆數與點數增減
     try:
@@ -491,11 +504,14 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 6) -> Dict[str, objec
 
     prev_swing = _simulate_3m_lots_backtest([x for x in swing_tl if x[0] <= prev_end_ts], cutoff_ts)
     prev_short = _simulate_3m_lots_backtest([x for x in short_tl if x[0] <= prev_end_ts], cutoff_ts)
+    prev_ma20 = _simulate_3m_lots_backtest([x for x in short_tl if x[0] <= prev_end_ts], cutoff_ts, mode="ma20_30m")
 
     swing_res["delta_trades"] = swing_res["trades"] - prev_swing["trades"]
     swing_res["delta_points"] = round(swing_res["points"] - prev_swing["points"], 1)
     short_res["delta_trades"] = short_res["trades"] - prev_short["trades"]
     short_res["delta_points"] = round(short_res["points"] - prev_short["points"], 1)
+    ma20_res["delta_trades"] = ma20_res["trades"] - prev_ma20["trades"]
+    ma20_res["delta_points"] = round(ma20_res["points"] - prev_ma20["points"], 1)
 
     return {
         "ok": True,
@@ -504,6 +520,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 6) -> Dict[str, objec
         "period_label": f"{start_date} ~ {end_date}",
         "swing": swing_res,
         "short": short_res,
+        "ma20_30m": ma20_res,
     }
 
 
@@ -1537,7 +1554,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         )
 
     with st.expander("📊 近 3 個月回測數據（週一至五 06:50 / 13:50 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=6)
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=7)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:
@@ -1594,6 +1611,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '<div><b style="color:#f8fafc;">回測統計條件（歷史 K 線模型）：</b></div>'
                 '<div>雙陽 / 雙陰（同向且符 20T 均線）：標準化權重 2 單位</div>'
                 '<div>轉陽 / 轉陰（陰動／陽動或未符 20T 均線）：標準化權重 1 單位</div>'
+                '<div>20T 濾網 + 30K（30K 在陽且 ≥ 20T／在陰且 ≤ 20T）：標準化權重 1 單位</div>'
                 '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 工具僅呈現使用者設定之技術條件與歷史 K 線統計數據，不構成任何買賣指示或投資建議。</div>'
                 '</div>'
                 f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
@@ -1606,6 +1624,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '</tr></thead><tbody>'
                 + _row_html("波段統計", "週線濾網 ＋ 日線條件", bt["swing"])
                 + _row_html("短線統計", "日線濾網 ＋ 30分條件", bt["short"])
+                + _row_html("20T 濾網 + 30K", "30分 20T 均線濾網 ＋ 30分條件", bt["ma20_30m"])
                 + '</tbody></table>'
                 '<div style="font-size:11.5px;color:#64748b;margin-top:8px;">※ 僅統計已結束區間之模型點數（未計交易摩擦成本）；進行中訊號另列參考。</div>'
                 '</div>'

@@ -351,7 +351,7 @@ def _simulate_3m_lots_backtest(
     wins = sum(1 for p in closed_pnls if p > 0)
     win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
     total_pts = round(sum(closed_pnls), 1)
-    open_dir = "雙陽統計中" if lots == 2 else ("轉陽警戒統計中" if lots == 1 else ("雙陰統計中" if lots == -2 else ("轉陰警戒統計中" if lots == -1 else "")))
+    open_dir = "雙陽統計中" if lots == 2 else ("轉陽統計中" if lots == 1 else ("雙陰統計中" if lots == -2 else ("轉陰統計中" if lots == -1 else "")))
     open_pts = 0.0
     if lots != 0 and timeline:
         last_close = timeline[-1][1]
@@ -578,19 +578,19 @@ top_bar_ph.markdown(
 with st.expander("🔍 太極選股", expanded=False):
     qc1, qc2, qc3 = st.columns([1, 1, 1])
     with qc1:
-        chk_swing_bull = st.checkbox("波段雙陽共振", value=False, help="週在陽 ＋ 日在陽")
+        chk_swing_bull = st.checkbox("波段雙陽", value=False, help="週在陽 ＋ 日在陽")
     with qc2:
-        chk_bias_bull = st.checkbox("波段轉陽警戒", value=False, help="週陰動 ＋ 日在陽")
+        chk_bias_bull = st.checkbox("波段轉陽", value=False, help="週陰動 ＋ 日在陽")
     with qc3:
-        chk_short_bull = st.checkbox("短線雙陽共振", value=False, help="日在陽 ＋ 30分在陽")
+        chk_short_bull = st.checkbox("短線雙陽", value=False, help="日在陽 ＋ 30分在陽")
 
     qc4, qc5, qc6 = st.columns([1, 1, 1])
     with qc4:
-        chk_swing_bear = st.checkbox("波段雙陰共振", value=False, help="週在陰 ＋ 日在陰")
+        chk_swing_bear = st.checkbox("波段雙陰", value=False, help="週在陰 ＋ 日在陰")
     with qc5:
-        chk_bias_bear = st.checkbox("波段轉陰警戒", value=False, help="週陽動 ＋ 日在陰")
+        chk_bias_bear = st.checkbox("波段轉陰", value=False, help="週陽動 ＋ 日在陰")
     with qc6:
-        chk_short_bear = st.checkbox("短線雙陰共振", value=False, help="日在陰 ＋ 30分在陰")
+        chk_short_bear = st.checkbox("短線雙陰", value=False, help="日在陰 ＋ 30分在陰")
 
     ql1, ql2 = st.columns([1.1, 1.4])
     with ql1:
@@ -878,27 +878,27 @@ def _phase_dot(ph: str) -> str:
 
 
 def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str, ma20_above=None) -> str:
-    """產生客觀共振狀態膠囊（雙陽共振 / 轉陽警戒 / 雙陰共振 / 轉陰警戒 / 中性觀望）"""
+    """產生客觀狀態膠囊（雙陽 / 轉陽 / 雙陰 / 轉陰 / 中性觀望）"""
     if st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is not False:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
-            f"{prefix}雙陽共振", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
+            f"{prefix}雙陽", "#f43f5e", "#fb7185", "rgba(225,29,72,0.24)", "#fb7185",
             "box-shadow:0 0 10px rgba(244,63,94,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
     elif (st1 in ("陽", "在陽") and st2 in ("陽", "在陽") and ma20_above is False) or (st1 == "陰動" and st2 in ("陽", "在陽")):
         lbl, fg, bg, bd, glow = (
-            f"{prefix}轉陽警戒", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
+            f"{prefix}轉陽", "#fda4af", "rgba(249,115,22,0.16)", "rgba(251,146,60,0.75)", ""
         )
         dot_style = "background:linear-gradient(90deg,#10b981 50%,#f43f5e 50%);"
     elif st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is not True:
         lbl, dot_bg, fg, bg, bd, glow, anim = (
-            f"{prefix}雙陰共振", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
+            f"{prefix}雙陰", "#10b981", "#34d399", "rgba(5,150,105,0.24)", "#34d399",
             "box-shadow:0 0 10px rgba(16,185,129,0.6);", "animation:pulseGlow 1.3s infinite;"
         )
         dot_style = f"background:{dot_bg};box-shadow:0 0 6px {dot_bg};{anim}"
     elif (st1 in ("陰", "在陰") and st2 in ("陰", "在陰") and ma20_above is True) or (st1 == "陽動" and st2 in ("陰", "在陰")):
         lbl, fg, bg, bd, glow = (
-            f"{prefix}轉陰警戒", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
+            f"{prefix}轉陰", "#5eead4", "rgba(20,184,166,0.16)", "rgba(45,212,191,0.75)", ""
         )
         dot_style = "background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);"
     else:
@@ -1435,13 +1435,13 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     ma20_1d_above = (tf_map_top.get("1d", {}).get("ma20") or {}).get("above")
 
     if wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is not False:
-        res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "雙陽共振"
+        res_bg, res_fg, res_bd, res_action = "rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.65)", "雙陽"
     elif (wk_ph in ("陽", "在陽") and d_ph in ("陽", "在陽") and ma20_1d_above is False) or (wk_ph == "陰動" and d_ph in ("陽", "在陽")):
-        res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "轉陽警戒"
+        res_bg, res_fg, res_bd, res_action = "rgba(249,115,22,0.18)", "#fda4af", "rgba(251,146,60,0.75)", "轉陽"
     elif wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is not True:
-        res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "雙陰共振"
+        res_bg, res_fg, res_bd, res_action = "rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.65)", "雙陰"
     elif (wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is True) or (wk_ph == "陽動" and d_ph in ("陰", "在陰")):
-        res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "轉陰警戒"
+        res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "轉陰"
     else:
         res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "中性觀望"
 
@@ -1501,11 +1501,11 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 <div><b style="color:#6ee7b7;">▼轉陰亮綠燈：</b>觸發轉陰型態（連2陰K/跌破轉陽低點/流星/吊人/吞噬/烏雲罩日/島型反轉/假突破翻黑），其中連2陰K須收盤低於前根收盤價。</div>
 <div style="color:#94a3b8;font-size:12px;">※ 所有指標皆須等 K 線收線完成才確認；轉折過濾閾值依 ATR 波動率於基準值（30分 0.6% / 日 3.0% / 週 4.0%）之 0.85x~1.35x 動態調整。</div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">多週期共振邏輯（週線／日線濾網）：</b></div>
-  <div><span style="color:#fb7185;font-weight:800;">● 雙陽共振（紅燈）：</span>大週期【在陽】且執行週期【在陽】並站上 20T 均線。</div>
-  <div><span style="color:#fdba74;font-weight:800;">◐ 轉陽警戒（橘燈）：</span>大週期【陰動】搭配執行週期【在陽】，或雙陽尚未站上 20T 均線。</div>
-  <div><span style="color:#34d399;font-weight:800;">● 雙陰共振（綠燈）：</span>大週期【在陰】且執行週期【在陰】並位於 20T 均線下方。</div>
-  <div><span style="color:#5eead4;font-weight:800;">◑ 轉陰警戒（青燈）：</span>大週期【陽動】搭配執行週期【在陰】，或雙陰尚未跌破 20T 均線。</div>
+  <div><b style="color:#f8fafc;">多週期邏輯（週線／日線濾網）：</b></div>
+  <div><span style="color:#fb7185;font-weight:800;">● 雙陽（紅燈）：</span>大週期【在陽】且執行週期【在陽】並站上 20T 均線。</div>
+  <div><span style="color:#fdba74;font-weight:800;">◐ 轉陽（橘燈）：</span>大週期【陰動】搭配執行週期【在陽】，或雙陽尚未站上 20T 均線。</div>
+  <div><span style="color:#34d399;font-weight:800;">● 雙陰（綠燈）：</span>大週期【在陰】且執行週期【在陰】並位於 20T 均線下方。</div>
+  <div><span style="color:#5eead4;font-weight:800;">◑ 轉陰（青燈）：</span>大週期【陽動】搭配執行週期【在陰】，或雙陰尚未跌破 20T 均線。</div>
   <div><span style="color:#f8fafc;font-weight:800;">● 中性觀望（白燈）：</span>大小週期方向分歧或處於盤整區間。</div>
 </div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
@@ -1575,8 +1575,8 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '<div style="padding:10px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;">'
                 '<div style="padding:8px 10px;margin-bottom:10px;background:#020617;border:1px solid #334155;border-radius:8px;font-size:12.5px;line-height:1.65;color:#cbd5e1;">'
                 '<div><b style="color:#f8fafc;">回測統計條件（歷史 K 線模型）：</b></div>'
-                '<div>雙陽 / 雙陰共振（同向且符 20T 均線）：標準化權重 2 單位</div>'
-                '<div>轉陽 / 轉陰警戒（陰動／陽動或未符 20T 均線）：標準化權重 1 單位</div>'
+                '<div>雙陽 / 雙陰（同向且符 20T 均線）：標準化權重 2 單位</div>'
+                '<div>轉陽 / 轉陰（陰動／陽動或未符 20T 均線）：標準化權重 1 單位</div>'
                 '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 工具僅呈現使用者設定之技術條件與歷史 K 線統計數據，不構成任何買賣指示或投資建議。</div>'
                 '</div>'
                 f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'

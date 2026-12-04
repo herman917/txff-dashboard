@@ -1,9 +1,9 @@
 """
 台股陰陽觀測 - LINE Messaging API 定時推播腳本 (line_notify.py)
 規則：
-1. 盤中 09:00 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
+1. 盤中 08:45 ~ 13:55（台北時間週一至週五）每 15 分鐘檢查一次。
 2. 若 30分 / 日 / 週 狀態或綜合狀態（雙陽 / 雙陰 / 觀望等）剛切換 -> 立即推播。
-3. 定時推播 LIVE：09:10, 11:10, 13:20（容許排程延遲 29 分鐘內補發，同一時段不重複）。
+3. 定時推播 LIVE：08:45, 09:10, 11:10, 13:20（容許排程延遲 29 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -28,15 +28,15 @@ LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_MULTICAST_URL = "https://api.line.me/v2/bot/message/multicast"
 
 
-FIXED_SLOTS = [(9, 10), (11, 10), (13, 20)]
+FIXED_SLOTS = [(8, 45), (9, 10), (11, 10), (13, 20)]
 
 
 def _is_in_notify_window(now: datetime) -> bool:
-    """台北時間週一至週五 09:00 ~ 13:55（預留排程延遲緩衝）"""
+    """台北時間週一至週五 08:45 ~ 13:55（預留排程延遲緩衝）"""
     if now.weekday() >= 5:
         return False
     hhmm = now.hour * 100 + now.minute
-    return 900 <= hhmm <= 1355
+    return 845 <= hhmm <= 1355
 
 
 def _match_fixed_slot(now: datetime) -> Optional[str]:
@@ -395,7 +395,7 @@ def _build_message(
         f"{sw_txt}\n"
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
-        f"定時通知：09:10 11:10 13:20\n"
+        f"定時通知：08:45 09:10 11:10 13:20\n"
         f"陰陽轉換：09:00～13:45 每15分發生轉換通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
@@ -440,7 +440,7 @@ def _build_message(
                     sw_box,
                     sh_box,
                     {"type": "separator"},
-                    {"type": "text", "text": "定時通知：09:10 11:10 13:20", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "定時通知：08:45 09:10 11:10 13:20", "size": "xxs", "color": "#64748b", "wrap": True},
                     {"type": "text", "text": "陰陽轉換：09:00～13:45 每15分發生轉換通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",

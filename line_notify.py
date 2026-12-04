@@ -110,9 +110,11 @@ def _compute_yinyang_index(timeframes: list) -> Dict[str, Any]:
     elif score <= -62:
         arrow_char, arrow_label, arrow_color = "▼", "陰盛延續", "#059669"
     elif momentum > 0:
-        arrow_char, arrow_label, arrow_color = "↗", "向陽增長", "#dc2626"
+        arrow_label = "向陽增長" if score >= 0 else "向陰消減"
+        arrow_char, arrow_color = "↗", "#dc2626"
     elif momentum < 0:
-        arrow_char, arrow_label, arrow_color = "↘", "向陽消減", "#059669"
+        arrow_label = "向陽消減" if score >= 0 else "向陰增長"
+        arrow_char, arrow_color = "↘", "#059669"
     else:
         arrow_char, arrow_label, arrow_color = "▶", "多空拉鋸", "#475569"
 

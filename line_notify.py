@@ -91,17 +91,27 @@ def _compute_yinyang_index(timeframes: list) -> Dict[str, Any]:
     pwk = _resolve_phase_state(tf_map.get("1wk", {}))
 
     score = p30["score"] * 1 + p1d["score"] * 5 + pwk["score"] * 25
-    base_score = p30["base_score"] * 1 + p1d["base_score"] * 5 + pwk["base_score"] * 25
-    delta = score - base_score
-    push = p30["score"] * 1 + p1d["score"] * 5 - pwk["score"] * 6
+
+    def _dir_force(ph: str) -> int:
+        if ph in ("陽", "在陽"):
+            return 2
+        if ph == "陰動":
+            return 1
+        if ph == "陽動":
+            return -1
+        if ph in ("陰", "在陰"):
+            return -2
+        return 0
+
+    momentum = _dir_force(p30["phase"]) * 1 + _dir_force(p1d["phase"]) * 2 + _dir_force(pwk["phase"]) * 1
 
     if score >= 62:
         arrow_char, arrow_label, arrow_color = "▲", "陽盛延續", "#dc2626"
     elif score <= -62:
         arrow_char, arrow_label, arrow_color = "▼", "陰盛延續", "#059669"
-    elif delta > 0 or (delta == 0 and push > 0):
+    elif momentum > 0:
         arrow_char, arrow_label, arrow_color = "↗", "向陽增長", "#dc2626"
-    elif delta < 0 or (delta == 0 and push < 0):
+    elif momentum < 0:
         arrow_char, arrow_label, arrow_color = "↘", "向陽消減", "#059669"
     else:
         arrow_char, arrow_label, arrow_color = "▶", "多空拉鋸", "#475569"

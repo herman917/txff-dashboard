@@ -250,18 +250,21 @@ def run_async(coro):
 
 
 def _get_1400_anchor_key() -> str:
-    """每日台北時間 05:20（美股收盤）與 14:00（台股收盤）切換快取鍵值"""
+    """週一至週五台北時間 06:50 與 13:50 切換快取鍵值"""
     from datetime import datetime, timedelta, timezone
 
     tz_tw = timezone(timedelta(hours=8))
     now_tw = datetime.now(tz_tw)
     hhmm = now_tw.hour * 100 + now_tw.minute
-    if hhmm >= 1400:
-        return f"{now_tw.date().isoformat()} 14:00"
-    if hhmm >= 520:
-        return f"{now_tw.date().isoformat()} 05:20"
-    yesterday = (now_tw - timedelta(days=1)).date()
-    return f"{yesterday.isoformat()} 14:00"
+    if now_tw.weekday() < 5:
+        if hhmm >= 1350:
+            return f"{now_tw.date().isoformat()} 13:50"
+        if hhmm >= 650:
+            return f"{now_tw.date().isoformat()} 06:50"
+    prev_day = now_tw.date() - timedelta(days=1)
+    while prev_day.weekday() >= 5:
+        prev_day = prev_day - timedelta(days=1)
+    return f"{prev_day.isoformat()} 13:50"
 
 
 def _df_to_candles(df) -> list:
@@ -367,8 +370,8 @@ def _simulate_3m_lots_backtest(
 
 
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 5) -> Dict[str, object]:
-    """計算近 3 個月（最多 60 交易日 / ~90 日曆天）台指期 (TXFF) 波段與短線回測數據，每日 05:20 / 14:00 更新"""
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 6) -> Dict[str, object]:
+    """計算近 3 個月（最多 60 交易日 / ~90 日曆天）台指期 (TXFF) 波段與短線回測數據，週一至五 06:50 / 13:50 更新"""
     import time
     from datetime import datetime, timedelta, timezone
     import yfinance as yf
@@ -471,18 +474,18 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 5) -> Dict[str, objec
     swing_res = _simulate_3m_lots_backtest(swing_tl, cutoff_ts)
     short_res = _simulate_3m_lots_backtest(short_tl, cutoff_ts)
 
-    # 計算相對於前一次更新基準（05:20 <-> 14:00）的筆數與點數增減
+    # 計算相對於前一次更新基準（06:50 <-> 13:50）的筆數與點數增減
     try:
         a_dt = datetime.strptime(anchor_key, "%Y-%m-%d %H:%M").replace(tzinfo=tz_tw)
     except Exception:
         a_dt = now_tw
-    if a_dt.hour >= 14:
-        prev_dt = a_dt.replace(hour=5, minute=20, second=0, microsecond=0)
+    if (a_dt.hour * 100 + a_dt.minute) >= 1350:
+        prev_dt = a_dt.replace(hour=6, minute=50, second=0, microsecond=0)
     else:
         prev_day = a_dt - timedelta(days=1)
         while prev_day.weekday() >= 5:
             prev_day = prev_day - timedelta(days=1)
-        prev_dt = prev_day.replace(hour=14, minute=0, second=0, microsecond=0)
+        prev_dt = prev_day.replace(hour=13, minute=50, second=0, microsecond=0)
     prev_end_ts = int(prev_dt.timestamp())
 
     prev_swing = _simulate_3m_lots_backtest([x for x in swing_tl if x[0] <= prev_end_ts], cutoff_ts)
@@ -1519,8 +1522,8 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             unsafe_allow_html=True,
         )
 
-    with st.expander("📊 近 3 個月回測數據（每日 05:20 / 14:00 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=5)
+    with st.expander("📊 近 3 個月回測數據（週一至五 06:50 / 13:50 更新）", expanded=False):
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=6)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:

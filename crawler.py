@@ -1496,11 +1496,11 @@ class TaiexMarketService:
 
             def _tf_phase(tf_obj: Dict[str, Any], conf_status: str) -> str:
                 mini = tf_obj.get("mini_candles") or []
-                fc = mini[-1] if (mini and mini[-1].get("forming")) else None
+                lc = mini[-1] if mini else None
                 if conf_status == "陽":
-                    return "陽動" if (fc and fc.get("c", 0) < fc.get("o", 0)) else "在陽"
+                    return "陽動" if (lc and lc.get("c", 0) < lc.get("o", 0)) else "在陽"
                 if conf_status == "陰":
-                    return "陰動" if (fc and fc.get("c", 0) > fc.get("o", 0)) else "在陰"
+                    return "陰動" if (lc and lc.get("c", 0) > lc.get("o", 0)) else "在陰"
                 return "盤整"
 
             wk_phase = _tf_phase(wk_tf, wk_status)

@@ -63,20 +63,20 @@ def _action_label(st1: str, st2: str, prefix: str = "", ma20_above: Optional[boo
 
 
 def _resolve_phase_state(tf: Dict[str, Any]) -> Dict[str, Any]:
-    """依已確認狀態與待確認 K(forming) 判定五段陰陽態：在陽(+2)/陽動(0)/盤整(0)/陰動(0)/在陰(-2)"""
+    """依已確認狀態與最新 K 棒顏色（含 forming 或剛收盤首根反向 K）判定五段陰陽態"""
     confirmed = (tf.get("streak") or {}).get("status", "盤整")
     candles = tf.get("mini_candles") or []
-    forming = candles[-1] if (candles and candles[-1].get("forming")) else None
+    latest_k = candles[-1] if candles else None
 
     if confirmed == "陽":
         base_score = 2
-        if forming is not None and forming.get("c", 0) < forming.get("o", 0):
+        if latest_k is not None and latest_k.get("c", 0) < latest_k.get("o", 0):
             return {"confirmed": confirmed, "phase": "陽動", "score": 0, "base_score": base_score}
         return {"confirmed": confirmed, "phase": "在陽", "score": 2, "base_score": base_score}
 
     if confirmed == "陰":
         base_score = -2
-        if forming is not None and forming.get("c", 0) > forming.get("o", 0):
+        if latest_k is not None and latest_k.get("c", 0) > latest_k.get("o", 0):
             return {"confirmed": confirmed, "phase": "陰動", "score": 0, "base_score": base_score}
         return {"confirmed": confirmed, "phase": "在陰", "score": -2, "base_score": base_score}
 

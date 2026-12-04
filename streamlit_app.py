@@ -222,7 +222,7 @@ st.markdown(
 
 
 @st.cache_resource
-def get_market_runtime(_version: str = "v14") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
+def get_market_runtime(_version: str = "v15") -> Tuple[TaiexMarketService, asyncio.AbstractEventLoop, threading.Lock]:
     """全域共用爬蟲實例與持久事件迴圈，避免多次 asyncio.run() 造成連線池關閉"""
     loop = asyncio.new_event_loop()
     lock = threading.Lock()
@@ -232,13 +232,14 @@ def get_market_runtime(_version: str = "v14") -> Tuple[TaiexMarketService, async
     return svc, loop, lock
 
 
-service, _bg_loop, _loop_lock = get_market_runtime("v14")
+service, _bg_loop, _loop_lock = get_market_runtime("v15")
 if (
     not hasattr(service, "ensure_stock_loaded")
     or not hasattr(service, "resolve_stock_query")
     or not hasattr(service, "scan_market_stocks")
     or not hasattr(service, "_screener_30m_cache")
     or not hasattr(service, "_merge_txf_1m_into_target")
+    or not hasattr(service, "_close_synced_slot")
 ):
     st.cache_resource.clear()
     st.rerun()

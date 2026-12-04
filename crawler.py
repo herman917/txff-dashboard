@@ -199,6 +199,7 @@ class TaiexMarketService:
         self._screener_1d_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
         self._screener_30m_cache: Dict[str, Tuple[datetime, List[Dict[str, Any]]]] = {}
         self._txf_finmind_last_ts: int = 0
+        self._close_synced_slot: Dict[str, str] = {}
 
     async def _get_client(self) -> httpx.AsyncClient:
         current_loop = asyncio.get_running_loop()
@@ -885,17 +886,53 @@ class TaiexMarketService:
                 last_candle["low"] = round(min(last_candle["low"], price), 2)
                 last_candle["close"] = round(price, 2)
 
+    def _needs_post_close_sync(self, target: str, now: datetime, is_txf: bool) -> Optional[str]:
+        """若剛收盤但快取報價仍停留在收盤前，回傳本次收盤槽位鍵值以觸發一次補抓"""
+        hhmm = now.hour * 60 + now.minute
+        wd = now.weekday()
+        slot_dt: Optional[datetime] = None
+
+        if is_txf:
+            if wd < 5 and 13 * 60 + 45 <= hhmm < 15 * 60:
+                slot_dt = now.replace(hour=13, minute=45, second=0, microsecond=0)
+            elif wd in (1, 2, 3, 4, 5) and 5 * 60 <= hhmm < 8 * 60 + 45:
+                slot_dt = now.replace(hour=5, minute=0, second=0, microsecond=0)
+        else:
+            if wd < 5 and hhmm >= 13 * 60 + 30:
+                slot_dt = now.replace(hour=13, minute=30, second=0, microsecond=0)
+
+        if slot_dt is None:
+            return None
+
+        slot_key = slot_dt.strftime("%Y-%m-%d %H:%M")
+        if self._close_synced_slot.get(target) == slot_key:
+            return None
+
+        market_time = (self.quotes.get(target, {}) or {}).get("market_time", "")
+        if not market_time:
+            return slot_key
+
+        try:
+            mt = datetime.strptime(str(market_time), "%Y-%m-%d %H:%M:%S").replace(tzinfo=TAIPEI_TZ)
+        except ValueError:
+            return slot_key
+
+        if mt < slot_dt - timedelta(minutes=2):
+            return slot_key
+        return None
+
     async def poll_realtime_quote(self, target: Optional[str] = None, force: bool = False) -> None:
         """
         依目前選擇標的 (TXFF 或 TWII) 抓取最新即時報價並更新 7 週期 K 線。
-        非交易時段保留最後一筆有效報價並標示「非盤中」（force=True 時仍強制向官方 API 校對一次）。
+        非交易時段保留最後一筆有效報價並標示「非盤中」（force=True 或收盤後快取尚未同步收盤價時，仍向官方 API 校對一次）。
         """
         active = target or self.active_target
         now = datetime.now(TAIPEI_TZ)
 
         if active == "TXFF":
             market_open, market_type = is_taifex_market_open(now)
-            if not market_open and not force and self.quotes["TXFF"]["price"] > 0:
+            close_slot = None if market_open else self._needs_post_close_sync("TXFF", now, is_txf=True)
+            if not market_open and not force and not close_slot and self.quotes["TXFF"]["price"] > 0:
                 async with self._lock:
                     self.quotes["TXFF"]["is_market_open"] = False
                     self.quotes["TXFF"]["is_cached"] = True
@@ -905,7 +942,7 @@ class TaiexMarketService:
 
             txf_res = await self._fetch_taifex_txf_quote(market_type)
             txf_1m: List[Dict[str, Any]] = []
-            if txf_res and txf_res.get("symbol_id") and (market_open or force):
+            if txf_res and txf_res.get("symbol_id") and (market_open or force or close_slot):
                 txf_1m = await self._fetch_taifex_1m_candles(
                     txf_res["symbol_id"],
                     is_night=(market_type == "1"),
@@ -918,7 +955,7 @@ class TaiexMarketService:
                     fetched_ts = txf_res["market_time"]
                     if txf_1m:
                         self._merge_txf_1m_into_target(txf_1m)
-                    if market_open:
+                    if market_open or close_slot:
                         self._apply_tick_to_candles("TXFF", fetched_price, fetched_ts)
                     self._update_quote_state(
                         target="TXFF",
@@ -931,6 +968,8 @@ class TaiexMarketService:
                         source=txf_res["source"],
                         name="台股陰陽波段觀測",
                     )
+                    if close_slot:
+                        self._close_synced_slot["TXFF"] = close_slot
                 else:
                     self.quotes["TXFF"]["is_market_open"] = market_open
                     self.quotes["TXFF"]["is_cached"] = True
@@ -944,8 +983,9 @@ class TaiexMarketService:
         is_stock = active.startswith("STOCK:")
         stock_code = active.split(":", 1)[1] if is_stock else ""
         market_open = is_taiwan_market_open(now)
+        close_slot = None if market_open else self._needs_post_close_sync(active, now, is_txf=False)
 
-        if not market_open and not force and self.quotes.get(active, {}).get("price", 0) > 0:
+        if not market_open and not force and not close_slot and self.quotes.get(active, {}).get("price", 0) > 0:
             async with self._lock:
                 self.quotes[active]["is_market_open"] = False
                 self.quotes[active]["is_cached"] = True
@@ -1001,7 +1041,7 @@ class TaiexMarketService:
 
         async with self._lock:
             if fetched_price is not None and fetched_ts is not None:
-                if market_open:
+                if market_open or close_slot:
                     self._apply_tick_to_candles(active, fetched_price, fetched_ts)
                 self._update_quote_state(
                     target=active,
@@ -1014,6 +1054,8 @@ class TaiexMarketService:
                     source=source,
                     name=display_name or ("台灣加權指數 (^TWII)" if not is_stock else stock_code),
                 )
+                if close_slot:
+                    self._close_synced_slot[active] = close_slot
             elif active in self.quotes:
                 self.quotes[active]["is_market_open"] = market_open
                 self.quotes[active]["is_cached"] = True

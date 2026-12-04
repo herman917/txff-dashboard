@@ -903,7 +903,7 @@ def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str, ma20_abo
         dot_style = "background:linear-gradient(90deg,#f43f5e 50%,#10b981 50%);"
     else:
         lbl, fg, bg, bd, glow = (
-            f"{prefix}中性觀望", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)", ""
+            f"{prefix}觀望", "#f8fafc", "rgba(15,23,42,0.85)", "rgba(248,250,252,0.3)", ""
         )
         dot_style = "background:#f8fafc;box-shadow:0 0 6px #f8fafc;"
     return (
@@ -1443,7 +1443,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     elif (wk_ph in ("陰", "在陰") and d_ph in ("陰", "在陰") and ma20_1d_above is True) or (wk_ph == "陽動" and d_ph in ("陰", "在陰")):
         res_bg, res_fg, res_bd, res_action = "rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "轉陰"
     else:
-        res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "中性觀望"
+        res_bg, res_fg, res_bd, res_action = "rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "觀望"
 
     wk_dot = _phase_dot(wk_ph)
     d_dot = _phase_dot(d_ph)
@@ -1506,7 +1506,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
   <div><span style="color:#fdba74;font-weight:800;">◐ 轉陽（橘燈）：</span>大週期【陰動】搭配執行週期【在陽】，或雙陽尚未站上 20T 均線。</div>
   <div><span style="color:#34d399;font-weight:800;">● 雙陰（綠燈）：</span>大週期【在陰】且執行週期【在陰】並位於 20T 均線下方。</div>
   <div><span style="color:#5eead4;font-weight:800;">◑ 轉陰（青燈）：</span>大週期【陽動】搭配執行週期【在陰】，或雙陰尚未跌破 20T 均線。</div>
-  <div><span style="color:#f8fafc;font-weight:800;">● 中性觀望（白燈）：</span>大小週期方向分歧或處於盤整區間。</div>
+  <div><span style="color:#f8fafc;font-weight:800;">● 觀望（白燈）：</span>大小週期方向分歧或處於盤整區間。</div>
 </div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
   <div><b style="color:#f8fafc;">理論說明 (融合三大經典技術分析架構)：</b></div>

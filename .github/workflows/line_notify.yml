@@ -8,6 +8,10 @@ on:
         required: false
         default: 'false'
 
+concurrency:
+  group: line-notify-lock
+  cancel-in-progress: false
+
 jobs:
   notify:
     runs-on: ubuntu-latest

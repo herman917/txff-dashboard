@@ -789,27 +789,46 @@ def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
         fg, bg, bd, stroke = "#e2e8f0", "rgba(51,65,85,0.35)", "rgba(148,163,184,0.40)", "#94a3b8"
         pts = [(4, 18), (24, 13), (48, 22), (72, 14), (92, 18)]
 
-    # 4. 精簡四維度數據標籤
+    def _icon(val: Optional[float], invert: bool = False) -> str:
+        if val is None or val == 0:
+            return '<span style="color:#94a3b8;">▬</span>'
+        is_up = val > 0
+        bullish = (not is_up) if invert else is_up
+        col = "#fb7185" if bullish else "#34d399"
+        sym = "▲" if is_up else "▼"
+        return f'<span style="color:{col};">{sym}</span>'
+
+    # 4. 精簡四維度數據標籤（含較前日增減圖示）
     chips = []
     if night_chg is not None:
         ns = "+" if night_chg > 0 else ""
-        chips.append(f"夜盤 {ns}{night_chg:,.0f}")
+        chips.append(f'{_icon(night_chg)}夜盤 {ns}{night_chg:,.0f}')
     if ext.get("sox_pct") is not None:
         sp = ext["sox_pct"]
-        chips.append(f"費半 {'+' if sp > 0 else ''}{sp:.1f}%")
+        chips.append(f'{_icon(sp)}費半 {"+" if sp > 0 else ""}{sp:.1f}%')
     if spot_yi is not None:
-        chips.append(f"外資 {'+' if spot_yi > 0 else ''}{spot_yi:,.0f}億")
+        chips.append(f'{_icon(spot_yi)}外資 {"+" if spot_yi > 0 else ""}{spot_yi:,.0f}億')
     if oi is not None:
         oi_label = f"淨多{oi/1e4:.1f}萬" if oi >= 0 else f"淨空{abs(oi)/1e4:.1f}萬"
-        chips.append(f"期{oi_label}")
+        if oi_chg is not None and oi_chg != 0:
+            if oi < 0:
+                chg_ico = '<span style="color:#34d399;">▲</span>' if oi_chg < 0 else '<span style="color:#fb7185;">▼</span>'
+            else:
+                chg_ico = '<span style="color:#fb7185;">▲</span>' if oi_chg > 0 else '<span style="color:#34d399;">▼</span>'
+            oi_delta = f'({chg_ico}{abs(oi_chg):,})'
+        else:
+            oi_delta = ""
+        chips.append(f"期{oi_label}{oi_delta}")
     if ext.get("twd_rate") is not None:
-        twd_dir = "貶" if (twd_pct or 0) >= 0.08 else ("升" if (twd_pct or 0) <= -0.08 else "平")
-        chips.append(f"台幣 {ext['twd_rate']:.2f}({twd_dir})")
+        tp = twd_pct or 0.0
+        twd_dir = "貶" if tp >= 0.08 else ("升" if tp <= -0.08 else "平")
+        twd_ico = '<span style="color:#34d399;">▲</span>' if tp >= 0.08 else ('<span style="color:#fb7185;">▼</span>' if tp <= -0.08 else '<span style="color:#94a3b8;">▬</span>')
+        chips.append(f"台幣 {ext['twd_rate']:.2f}({twd_ico}{twd_dir})")
 
     return {
         "title": title,
         "desc": desc,
-        "factors": "｜".join(chips) if chips else "載入盤前指標中",
+        "factors": ' <span style="color:#475569;">|</span> '.join(chips) if chips else "載入盤前指標中",
         "fg": fg,
         "bg": bg,
         "bd": bd,

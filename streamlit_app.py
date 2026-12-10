@@ -717,11 +717,34 @@ def _extract_txff_night_session(candles_30m: list, anchor_key: str = "") -> Tupl
 
 
 def _build_outlook_svg(points: list, stroke: str, uid: str = "txf") -> str:
-    """產生輕量 SVG 日內走勢示意縮圖（含昨收虛線與路徑）"""
+    """產生輕量 SVG 日內走勢示意縮圖（含昨收虛線、路徑與目前時間紅點）"""
+    from datetime import datetime, timedelta, timezone
+
     pts_str = " ".join(f"{x},{y}" for x, y in points)
     area_str = f"0,34 {pts_str} 96,34"
     sx, sy = points[0]
     ex, ey = points[-1]
+
+    now_tw = datetime.now(timezone(timedelta(hours=8)))
+    cur_mins = now_tw.hour * 60 + now_tw.minute
+    if cur_mins <= 8 * 60 + 45:
+        t_ratio = 0.0
+    elif cur_mins >= 13 * 60 + 45:
+        t_ratio = 1.0
+    else:
+        t_ratio = (cur_mins - (8 * 60 + 45)) / 300.0
+
+    x_open = points[1][0] if len(points) > 1 else points[0][0]
+    x_close = points[-1][0]
+    cur_x = x_open + t_ratio * (x_close - x_open)
+    cur_y = points[-1][1]
+    for i in range(len(points) - 1):
+        x1, y1 = points[i]
+        x2, y2 = points[i + 1]
+        if x1 <= cur_x <= x2 and x2 > x1:
+            cur_y = y1 + (cur_x - x1) / (x2 - x1) * (y2 - y1)
+            break
+
     return (
         f'<svg width="96" height="36" viewBox="0 0 96 36" style="display:block;flex-shrink:0;" xmlns="http://www.w3.org/2000/svg">'
         f'<defs><linearGradient id="og_{uid}" x1="0" y1="0" x2="0" y2="1">'
@@ -732,7 +755,8 @@ def _build_outlook_svg(points: list, stroke: str, uid: str = "txf") -> str:
         f'<polygon points="{area_str}" fill="url(#og_{uid})"/>'
         f'<polyline points="{pts_str}" fill="none" stroke="{stroke}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
         f'<circle cx="{sx}" cy="{sy}" r="2.2" fill="#cbd5e1"/>'
-        f'<circle cx="{ex}" cy="{ey}" r="2.8" fill="{stroke}"/>'
+        f'<circle cx="{ex}" cy="{ey}" r="2.4" fill="{stroke}"/>'
+        f'<circle cx="{cur_x:.1f}" cy="{cur_y:.1f}" r="3.4" fill="#ef4444" stroke="#fecaca" stroke-width="1.1"/>'
         f'</svg>'
     )
 
@@ -1873,12 +1897,17 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
     if target == "TXFF":
         ol = _evaluate_market_outlook(snap["candles_by_tf"].get("30m") or [])
+        taiji_daily_chip = (
+            f'<span style="color:#f8fafc;font-weight:700;">'
+            f'太極日線：波段{res_action}&nbsp;週{wk_ph}{wk_dot}日{d_ph}{d_dot}'
+            f'</span> <span style="color:#475569;">|</span> '
+        )
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
-            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">☯️ 盤勢推演｜{ol["title"]}</div>'
+            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">☯️ {ol["title"]}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
-            f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.3;">{ol["factors"]}</div>'
+            f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{taiji_daily_chip}{ol["factors"]}</div>'
             f'</div>'
             f'{ol["svg"]}'
             f'</div>'

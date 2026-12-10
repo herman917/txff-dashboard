@@ -1897,17 +1897,29 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
     if target == "TXFF":
         ol = _evaluate_market_outlook(snap["candles_by_tf"].get("30m") or [])
-        taiji_daily_chip = (
-            f'<span style="color:#f8fafc;font-weight:700;">'
-            f'太極日線：波段{res_action}&nbsp;週{wk_ph}{wk_dot}日{d_ph}{d_dot}'
-            f'</span> <span style="color:#475569;">|</span> '
+        if res_action == "雙陽":
+            act_dot_bg = "#f43f5e"
+        elif res_action == "轉陽":
+            act_dot_bg = "linear-gradient(90deg,#10b981 50%,#f43f5e 50%)"
+        elif res_action == "雙陰":
+            act_dot_bg = "#10b981"
+        elif res_action == "轉陰":
+            act_dot_bg = "linear-gradient(90deg,#f43f5e 50%,#10b981 50%)"
+        else:
+            act_dot_bg = "#f8fafc"
+        act_dot = (
+            f'<span style="display:inline-block;width:9px;height:9px;border-radius:50%;'
+            f'background:{act_dot_bg};vertical-align:middle;margin:0 3px 1px 2px;"></span>'
+        )
+        swing_prefix = (
+            f'<span style="color:#f8fafc;">波段{res_action}&nbsp;週{wk_ph}{wk_dot}日{d_ph}{d_dot}。</span>'
         )
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
-            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">☯️ {ol["title"]}</div>'
+            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.35;">☯️ {act_dot}{swing_prefix}{ol["title"]}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
-            f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{taiji_daily_chip}{ol["factors"]}</div>'
+            f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{ol["factors"]}</div>'
             f'</div>'
             f'{ol["svg"]}'
             f'</div>'

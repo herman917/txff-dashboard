@@ -1912,12 +1912,12 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             f'background:{act_dot_bg};vertical-align:middle;margin:0 3px 1px 2px;"></span>'
         )
         swing_prefix = (
-            f'<span style="color:#f8fafc;">波段{res_action}&nbsp;週{wk_ph}{wk_dot}日{d_ph}{d_dot}。</span>'
+            f'<span style="color:#f8fafc;">波段{res_action}{act_dot}&nbsp;週{wk_ph}{wk_dot}日{d_ph}{d_dot}。</span>'
         )
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
-            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.35;">☯️ {act_dot}{swing_prefix}{ol["title"]}</div>'
+            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.35;">☯️ {swing_prefix}{ol["title"]}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
             f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{ol["factors"]}</div>'
             f'</div>'

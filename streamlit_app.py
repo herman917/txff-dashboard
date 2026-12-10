@@ -551,12 +551,34 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, objec
     }
 
 
-@st.cache_data(ttl=900, show_spinner=False)
-def _fetch_external_outlook_factors() -> Dict[str, Any]:
-    """抓取盤勢推演所需的公開指標（美股、台幣匯率、外資現貨買賣超、外資期貨未平倉）"""
+def _get_0900_anchor_key() -> str:
+    """每日 09:00 鎖定一次盤勢推演基準，不隨登入時間重算"""
     from datetime import datetime, timedelta, timezone
+
+    tz_tw = timezone(timedelta(hours=8))
+    now = datetime.now(tz_tw)
+    if now.weekday() < 5 and now.hour >= 9:
+        dt = now.replace(hour=9, minute=0, second=0, microsecond=0)
+    else:
+        dt = (now - timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        while dt.weekday() >= 5:
+            dt = dt - timedelta(days=1)
+    return dt.strftime("%Y-%m-%d %H:%M")
+
+
+@st.cache_data(show_spinner=False)
+def _fetch_external_outlook_factors(anchor_key: str, _v: int = 3) -> Dict[str, Any]:
+    """依每日 09:00 基準抓取盤勢推演指標（美股、09:00 台幣匯率、外資現貨買賣超、外資期貨未平倉）"""
+    from datetime import datetime, timedelta, timezone
+    import math
     import httpx
     import yfinance as yf
+
+    tz_tw = timezone(timedelta(hours=8))
+    try:
+        anchor_dt = datetime.strptime(anchor_key, "%Y-%m-%d %H:%M").replace(tzinfo=tz_tw)
+    except Exception:
+        anchor_dt = datetime.now(tz_tw).replace(hour=9, minute=0, second=0, microsecond=0)
 
     out: Dict[str, Any] = {
         "sox_pct": None,
@@ -569,21 +591,46 @@ def _fetch_external_outlook_factors() -> Dict[str, Any]:
         "foreign_oi_chg": None,
     }
 
-    for key, sym in (("sox_pct", "^SOX"), ("ixic_pct", "^IXIC"), ("tsm_pct", "TSM"), ("twd", "TWD=X")):
+    us_max_date = anchor_dt.date() - timedelta(days=1)
+    for key, sym in (("sox_pct", "^SOX"), ("ixic_pct", "^IXIC"), ("tsm_pct", "TSM")):
         try:
-            hist = yf.Ticker(sym).history(period="5d", interval="1d", auto_adjust=False)
-            if hist is not None and len(hist) >= 2:
-                c0 = float(hist["Close"].iloc[-2])
-                c1 = float(hist["Close"].iloc[-1])
-                if c0 > 0:
-                    pct = round((c1 - c0) / c0 * 100.0, 2)
-                    if key == "twd":
-                        out["twd_rate"] = round(c1, 2)
-                        out["twd_pct"] = pct
-                    else:
-                        out[key] = pct
+            hist = yf.Ticker(sym).history(period="7d", interval="1d", auto_adjust=False)
+            if hist is not None and not hist.empty:
+                hist_sub = hist.dropna(subset=["Close"])
+                hist_sub = hist_sub[hist_sub.index.date <= us_max_date]
+                if len(hist_sub) >= 2:
+                    c0 = float(hist_sub["Close"].iloc[-2])
+                    c1 = float(hist_sub["Close"].iloc[-1])
+                    if math.isfinite(c0) and math.isfinite(c1) and c0 > 0:
+                        out[key] = round((c1 - c0) / c0 * 100.0, 2)
         except Exception:
             pass
+
+    try:
+        twd_30m = yf.Ticker("TWD=X").history(period="5d", interval="30m", auto_adjust=False)
+        twd_1d = yf.Ticker("TWD=X").history(period="7d", interval="1d", auto_adjust=False)
+        anchor_ts = anchor_dt.timestamp()
+        c1 = None
+        if twd_30m is not None and not twd_30m.empty:
+            bars_before = [
+                (ts.timestamp(), float(row["Close"]))
+                for ts, row in twd_30m.iterrows()
+                if ts.timestamp() <= anchor_ts + 1800
+            ]
+            if bars_before:
+                c1 = bars_before[-1][1]
+        c0 = None
+        if twd_1d is not None and not twd_1d.empty:
+            prev_1d = twd_1d[twd_1d.index.date < anchor_dt.date()]
+            if not prev_1d.empty:
+                c0 = float(prev_1d["Close"].iloc[-1])
+                if c1 is None:
+                    c1 = float(twd_1d["Close"].iloc[-1])
+        if c1 is not None and c0 is not None and c0 > 0:
+            out["twd_rate"] = round(c1, 2)
+            out["twd_pct"] = round((c1 - c0) / c0 * 100.0, 2)
+    except Exception:
+        pass
 
     try:
         r_spot = httpx.get(
@@ -602,15 +649,18 @@ def _fetch_external_outlook_factors() -> Dict[str, Any]:
         pass
 
     try:
-        tz_tw = timezone(timedelta(hours=8))
-        start_d = (datetime.now(tz_tw) - timedelta(days=10)).strftime("%Y-%m-%d")
+        anchor_day_str = anchor_dt.strftime("%Y-%m-%d")
+        start_d = (anchor_dt - timedelta(days=10)).strftime("%Y-%m-%d")
         r_oi = httpx.get(
             "https://api.finmindtrade.com/api/v4/data",
             params={"dataset": "TaiwanFuturesInstitutionalInvestors", "data_id": "TX", "start_date": start_d},
             timeout=6.0,
         )
         if r_oi.status_code == 200:
-            data = [x for x in ((r_oi.json() or {}).get("data") or []) if x.get("institutional_investors") == "外資"]
+            data = [
+                x for x in ((r_oi.json() or {}).get("data") or [])
+                if x.get("institutional_investors") == "外資" and str(x.get("date", "")) < anchor_day_str
+            ]
             data.sort(key=lambda x: str(x.get("date", "")))
             if data:
                 last = data[-1]
@@ -626,14 +676,15 @@ def _fetch_external_outlook_factors() -> Dict[str, Any]:
     return out
 
 
-def _extract_txff_night_session(candles_30m: list) -> Tuple[Optional[float], Optional[float]]:
-    """從 TXFF 30 分 K 擷取最近一次夜盤（15:00 ~ 次日 05:00）漲跌點數與幅度%"""
+def _extract_txff_night_session(candles_30m: list, anchor_key: str = "") -> Tuple[Optional[float], Optional[float]]:
+    """從 TXFF 30 分 K 擷取該日 09:00 基準前最近一次完整夜盤（15:00 ~ 次日 05:00）漲跌點數與幅度%"""
     from datetime import datetime, timedelta, timezone
 
     if not candles_30m:
         return None, None
 
     tz_tw = timezone(timedelta(hours=8))
+    max_s_key = anchor_key[:10] if anchor_key else ""
     sessions: Dict[str, list] = {}
     for c in candles_30m:
         dt = datetime.fromtimestamp(c["timestamp"], tz_tw)
@@ -643,6 +694,8 @@ def _extract_txff_night_session(candles_30m: list) -> Tuple[Optional[float], Opt
         elif hhmm < 500:
             s_key = (dt - timedelta(days=1)).strftime("%Y-%m-%d")
         else:
+            continue
+        if max_s_key and s_key >= max_s_key:
             continue
         sessions.setdefault(s_key, []).append(c)
 
@@ -685,9 +738,11 @@ def _build_outlook_svg(points: list, stroke: str, uid: str = "txf") -> str:
 
 
 def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
-    """綜合台指夜盤、美股、外資現貨/期貨與台幣匯率產出當日盤勢推演文字與縮圖"""
-    ext = _fetch_external_outlook_factors()
-    night_chg, night_pct = _extract_txff_night_session(candles_30m)
+    """綜合台指夜盤、美股、外資現貨/期貨與台幣匯率產出當日 09:00 鎖定盤勢推演文字與縮圖"""
+    import math
+    anchor_key = _get_0900_anchor_key()
+    ext = _fetch_external_outlook_factors(anchor_key, _v=3)
+    night_chg, night_pct = _extract_txff_night_session(candles_30m, anchor_key=anchor_key)
 
     # 1. 開盤氣勢 (夜盤 + 美股科技/ADR)
     us_vals = [
@@ -695,8 +750,8 @@ def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
         (ext.get("sox_pct"), 0.35),
         (ext.get("ixic_pct"), 0.15),
     ]
-    us_num = sum(v * w for v, w in us_vals if v is not None)
-    us_den = sum(w for v, w in us_vals if v is not None)
+    us_num = sum(v * w for v, w in us_vals if v is not None and math.isfinite(v))
+    us_den = sum(w for v, w in us_vals if v is not None and math.isfinite(v))
     us_comp = (us_num / us_den) if us_den > 0 else None
 
     open_signal = 0.0
@@ -1821,7 +1876,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
-            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">🧭 盤勢推演｜{ol["title"]}</div>'
+            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">☯️ 盤勢推演｜{ol["title"]}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
             f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.3;">{ol["factors"]}</div>'
             f'</div>'

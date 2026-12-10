@@ -1333,10 +1333,10 @@ def _in_chart_action_badge(prefix: str, st1: str, st2: str, combo: str, ma20_abo
         dot_style = "background:#f8fafc;box-shadow:0 0 6px #f8fafc;"
     return (
         f'<div style="display:flex;align-items:center;">'
-        f'<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;'
+        f'<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;'
         f'font-size:12.5px;font-weight:800;background:{bg};border:1.5px solid {bd};{glow}color:{fg};">'
-        f'<span style="width:9px;height:9px;border-radius:50%;{dot_style}"></span>'
-        f'{lbl}&nbsp;&nbsp;{combo}</span></div>'
+        f'{lbl}<span style="width:9px;height:9px;border-radius:50%;{dot_style}"></span>'
+        f'&nbsp;{combo}</span></div>'
     )
 
 

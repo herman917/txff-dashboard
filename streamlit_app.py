@@ -111,6 +111,33 @@ st.markdown(
         padding: 16px 20px;
         margin-bottom: 14px;
       }
+      .outlook-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        flex: 1 1 340px;
+        max-width: 560px;
+        min-width: 0;
+        box-sizing: border-box;
+      }
+      .outlook-text {
+        min-width: 0;
+        flex: 1;
+      }
+      @media (max-width: 640px) {
+        .quote-card {
+          padding: 12px 14px;
+        }
+        .outlook-card {
+          flex: 1 1 100%;
+          max-width: 100%;
+          padding: 8px 10px;
+          gap: 8px;
+        }
+      }
       .matrix-card {
         background: #0f172a;
         border: 1px solid #1e293b;
@@ -521,6 +548,272 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, objec
         "swing": swing_res,
         "short": short_res,
         "ma20_30m": ma20_res,
+    }
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _fetch_external_outlook_factors() -> Dict[str, Any]:
+    """抓取盤勢推演所需的公開指標（美股、台幣匯率、外資現貨買賣超、外資期貨未平倉）"""
+    from datetime import datetime, timedelta, timezone
+    import httpx
+    import yfinance as yf
+
+    out: Dict[str, Any] = {
+        "sox_pct": None,
+        "ixic_pct": None,
+        "tsm_pct": None,
+        "twd_rate": None,
+        "twd_pct": None,
+        "foreign_spot_yi": None,
+        "foreign_oi": None,
+        "foreign_oi_chg": None,
+    }
+
+    for key, sym in (("sox_pct", "^SOX"), ("ixic_pct", "^IXIC"), ("tsm_pct", "TSM"), ("twd", "TWD=X")):
+        try:
+            hist = yf.Ticker(sym).history(period="5d", interval="1d", auto_adjust=False)
+            if hist is not None and len(hist) >= 2:
+                c0 = float(hist["Close"].iloc[-2])
+                c1 = float(hist["Close"].iloc[-1])
+                if c0 > 0:
+                    pct = round((c1 - c0) / c0 * 100.0, 2)
+                    if key == "twd":
+                        out["twd_rate"] = round(c1, 2)
+                        out["twd_pct"] = pct
+                    else:
+                        out[key] = pct
+        except Exception:
+            pass
+
+    try:
+        r_spot = httpx.get(
+            "https://www.twse.com.tw/rwd/zh/fund/BFI82U?response=json",
+            timeout=6.0,
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        if r_spot.status_code == 200:
+            rows = (r_spot.json() or {}).get("data") or []
+            for row in rows:
+                if row and "外資及陸資" in str(row[0]):
+                    val_str = str(row[-1]).replace(",", "").strip()
+                    out["foreign_spot_yi"] = round(float(val_str) / 1e8, 1)
+                    break
+    except Exception:
+        pass
+
+    try:
+        tz_tw = timezone(timedelta(hours=8))
+        start_d = (datetime.now(tz_tw) - timedelta(days=10)).strftime("%Y-%m-%d")
+        r_oi = httpx.get(
+            "https://api.finmindtrade.com/api/v4/data",
+            params={"dataset": "TaiwanFuturesInstitutionalInvestors", "data_id": "TX", "start_date": start_d},
+            timeout=6.0,
+        )
+        if r_oi.status_code == 200:
+            data = [x for x in ((r_oi.json() or {}).get("data") or []) if x.get("institutional_investors") == "外資"]
+            data.sort(key=lambda x: str(x.get("date", "")))
+            if data:
+                last = data[-1]
+                net_last = int(last.get("long_open_interest_balance_volume", 0)) - int(last.get("short_open_interest_balance_volume", 0))
+                out["foreign_oi"] = net_last
+                if len(data) >= 2:
+                    prev = data[-2]
+                    net_prev = int(prev.get("long_open_interest_balance_volume", 0)) - int(prev.get("short_open_interest_balance_volume", 0))
+                    out["foreign_oi_chg"] = net_last - net_prev
+    except Exception:
+        pass
+
+    return out
+
+
+def _extract_txff_night_session(candles_30m: list) -> Tuple[Optional[float], Optional[float]]:
+    """從 TXFF 30 分 K 擷取最近一次夜盤（15:00 ~ 次日 05:00）漲跌點數與幅度%"""
+    from datetime import datetime, timedelta, timezone
+
+    if not candles_30m:
+        return None, None
+
+    tz_tw = timezone(timedelta(hours=8))
+    sessions: Dict[str, list] = {}
+    for c in candles_30m:
+        dt = datetime.fromtimestamp(c["timestamp"], tz_tw)
+        hhmm = dt.hour * 100 + dt.minute
+        if hhmm >= 1500:
+            s_key = dt.strftime("%Y-%m-%d")
+        elif hhmm < 500:
+            s_key = (dt - timedelta(days=1)).strftime("%Y-%m-%d")
+        else:
+            continue
+        sessions.setdefault(s_key, []).append(c)
+
+    if not sessions:
+        return None, None
+
+    latest_key = max(sessions.keys())
+    bars = sorted(sessions[latest_key], key=lambda x: x["timestamp"])
+    if not bars:
+        return None, None
+
+    first_open = float(bars[0]["open"])
+    last_close = float(bars[-1]["close"])
+    if first_open <= 0:
+        return None, None
+    chg = round(last_close - first_open, 0)
+    pct = round((last_close - first_open) / first_open * 100.0, 2)
+    return chg, pct
+
+
+def _build_outlook_svg(points: list, stroke: str, uid: str = "txf") -> str:
+    """產生輕量 SVG 日內走勢示意縮圖（含昨收虛線與路徑）"""
+    pts_str = " ".join(f"{x},{y}" for x, y in points)
+    area_str = f"0,34 {pts_str} 96,34"
+    sx, sy = points[0]
+    ex, ey = points[-1]
+    return (
+        f'<svg width="96" height="36" viewBox="0 0 96 36" style="display:block;flex-shrink:0;" xmlns="http://www.w3.org/2000/svg">'
+        f'<defs><linearGradient id="og_{uid}" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="{stroke}" stop-opacity="0.32"/>'
+        f'<stop offset="100%" stop-color="{stroke}" stop-opacity="0.02"/>'
+        f'</linearGradient></defs>'
+        f'<line x1="0" y1="18" x2="96" y2="18" stroke="#475569" stroke-width="1" stroke-dasharray="3,2"/>'
+        f'<polygon points="{area_str}" fill="url(#og_{uid})"/>'
+        f'<polyline points="{pts_str}" fill="none" stroke="{stroke}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<circle cx="{sx}" cy="{sy}" r="2.2" fill="#cbd5e1"/>'
+        f'<circle cx="{ex}" cy="{ey}" r="2.8" fill="{stroke}"/>'
+        f'</svg>'
+    )
+
+
+def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
+    """綜合台指夜盤、美股、外資現貨/期貨與台幣匯率產出當日盤勢推演文字與縮圖"""
+    ext = _fetch_external_outlook_factors()
+    night_chg, night_pct = _extract_txff_night_session(candles_30m)
+
+    # 1. 開盤氣勢 (夜盤 + 美股科技/ADR)
+    us_vals = [
+        (ext.get("tsm_pct"), 0.50),
+        (ext.get("sox_pct"), 0.35),
+        (ext.get("ixic_pct"), 0.15),
+    ]
+    us_num = sum(v * w for v, w in us_vals if v is not None)
+    us_den = sum(w for v, w in us_vals if v is not None)
+    us_comp = (us_num / us_den) if us_den > 0 else None
+
+    open_signal = 0.0
+    if night_pct is not None and us_comp is not None:
+        open_signal = 0.65 * night_pct + 0.35 * us_comp
+    elif night_pct is not None:
+        open_signal = night_pct
+    elif us_comp is not None:
+        open_signal = us_comp
+
+    open_score = 1 if open_signal >= 0.25 else (-1 if open_signal <= -0.25 else 0)
+
+    # 2. 盤中續航力 (外資現貨 + 期貨未平倉增減 + 台幣匯率)
+    trend_score = 0.0
+    spot_yi = ext.get("foreign_spot_yi")
+    if spot_yi is not None:
+        if spot_yi >= 80:
+            trend_score += 1.5
+        elif spot_yi >= 20:
+            trend_score += 0.5
+        elif spot_yi <= -80:
+            trend_score -= 1.5
+        elif spot_yi <= -20:
+            trend_score -= 0.5
+
+    oi = ext.get("foreign_oi")
+    oi_chg = ext.get("foreign_oi_chg")
+    if oi_chg is not None:
+        if oi_chg >= 1500:
+            trend_score += 1.0
+        elif oi_chg <= -1500:
+            trend_score -= 1.0
+    if oi is not None:
+        if oi <= -45000:
+            trend_score -= 0.5
+        elif oi >= 10000:
+            trend_score += 0.5
+
+    twd_pct = ext.get("twd_pct")
+    if twd_pct is not None:
+        if twd_pct <= -0.08:
+            trend_score += 1.0
+        elif twd_pct >= 0.08:
+            trend_score -= 1.0
+
+    # 3. 對應專業期貨走勢劇本
+    if open_score >= 1 and trend_score >= 1.0:
+        title = "開高走高・偏多架構"
+        desc = "夜盤美股強且外資台幣偏多，買盤易續推高點"
+        fg, bg, bd, stroke = "#fb7185", "rgba(225,29,72,0.16)", "rgba(244,63,94,0.48)", "#fb7185"
+        pts = [(4, 24), (16, 15), (40, 17), (68, 10), (92, 5)]
+    elif open_score >= 1 and trend_score <= -1.0:
+        title = "開高遇壓・慎防回落"
+        desc = "夜盤美股帶動開高，但外資偏空且台幣偏貶，防開高走低"
+        fg, bg, bd, stroke = "#fcd34d", "rgba(245,158,11,0.14)", "rgba(251,191,36,0.45)", "#fbbf24"
+        pts = [(4, 24), (16, 8), (40, 7), (68, 18), (92, 26)]
+    elif open_score >= 1:
+        title = "開高震盪・高檔整理"
+        desc = "夜盤偏多開高，籌碼匯率中性，易呈高檔橫盤拉鋸"
+        fg, bg, bd, stroke = "#fda4af", "rgba(244,63,94,0.11)", "rgba(251,113,133,0.38)", "#fda4af"
+        pts = [(4, 24), (16, 12), (42, 9), (68, 14), (92, 11)]
+    elif open_score <= -1 and trend_score <= -1.0:
+        title = "開低走低・測撐架構"
+        desc = "美股夜盤走弱疊加外資台幣偏空，留意下殺測低風險"
+        fg, bg, bd, stroke = "#34d399", "rgba(5,150,105,0.16)", "rgba(16,185,129,0.48)", "#34d399"
+        pts = [(4, 8), (16, 16), (42, 15), (68, 24), (92, 30)]
+    elif open_score <= -1 and trend_score >= 1.0:
+        title = "開低承接・震盪走高"
+        desc = "雖受夜盤拖累開低，但外資與台幣偏多，低檔具買盤承接"
+        fg, bg, bd, stroke = "#38bdf8", "rgba(56,189,248,0.14)", "rgba(56,189,248,0.45)", "#38bdf8"
+        pts = [(4, 9), (16, 25), (42, 26), (68, 17), (92, 10)]
+    elif open_score <= -1:
+        title = "開低震盪・低檔築底"
+        desc = "夜盤偏弱低開，籌碼匯率未明顯表態，盤中低檔拉鋸"
+        fg, bg, bd, stroke = "#6ee7b7", "rgba(16,185,129,0.11)", "rgba(52,211,153,0.38)", "#6ee7b7"
+        pts = [(4, 9), (16, 22), (42, 25), (68, 19), (92, 21)]
+    elif trend_score >= 1.0:
+        title = "平開偏多・緩步墊高"
+        desc = "早盤平盤開出，外資與台幣匯率偏多支撐，易緩步墊高"
+        fg, bg, bd, stroke = "#fda4af", "rgba(244,63,94,0.11)", "rgba(251,113,133,0.38)", "#fda4af"
+        pts = [(4, 18), (20, 17), (46, 13), (70, 11), (92, 7)]
+    elif trend_score <= -1.0:
+        title = "平開偏空・震盪壓回"
+        desc = "早盤平盤附近，外資偏空且台幣偏貶，反彈易遇調節"
+        fg, bg, bd, stroke = "#6ee7b7", "rgba(16,185,129,0.11)", "rgba(52,211,153,0.38)", "#6ee7b7"
+        pts = [(4, 16), (20, 17), (46, 21), (70, 23), (92, 27)]
+    else:
+        title = "平盤開出・區間震盪"
+        desc = "夜盤美股與外資匯率力道抵銷，盤勢以區間來回為主"
+        fg, bg, bd, stroke = "#e2e8f0", "rgba(51,65,85,0.35)", "rgba(148,163,184,0.40)", "#94a3b8"
+        pts = [(4, 18), (24, 13), (48, 22), (72, 14), (92, 18)]
+
+    # 4. 精簡四維度數據標籤
+    chips = []
+    if night_chg is not None:
+        ns = "+" if night_chg > 0 else ""
+        chips.append(f"夜盤 {ns}{night_chg:,.0f}")
+    if ext.get("sox_pct") is not None:
+        sp = ext["sox_pct"]
+        chips.append(f"費半 {'+' if sp > 0 else ''}{sp:.1f}%")
+    if spot_yi is not None:
+        chips.append(f"外資 {'+' if spot_yi > 0 else ''}{spot_yi:,.0f}億")
+    if oi is not None:
+        oi_label = f"淨多{oi/1e4:.1f}萬" if oi >= 0 else f"淨空{abs(oi)/1e4:.1f}萬"
+        chips.append(f"期{oi_label}")
+    if ext.get("twd_rate") is not None:
+        twd_dir = "貶" if (twd_pct or 0) >= 0.08 else ("升" if (twd_pct or 0) <= -0.08 else "平")
+        chips.append(f"台幣 {ext['twd_rate']:.2f}({twd_dir})")
+
+    return {
+        "title": title,
+        "desc": desc,
+        "factors": "｜".join(chips) if chips else "載入盤前指標中",
+        "fg": fg,
+        "bg": bg,
+        "bd": bd,
+        "svg": _build_outlook_svg(pts, stroke),
     }
 
 
@@ -1504,18 +1797,35 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         else ""
     )
 
+    if target == "TXFF":
+        ol = _evaluate_market_outlook(snap["candles_by_tf"].get("30m") or [])
+        right_panel_html = (
+            f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
+            f'<div class="outlook-text">'
+            f'<div style="font-size:13.5px;font-weight:900;color:{ol["fg"]};line-height:1.3;">🧭 盤勢推演｜{ol["title"]}</div>'
+            f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
+            f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.3;">{ol["factors"]}</div>'
+            f'</div>'
+            f'{ol["svg"]}'
+            f'</div>'
+        )
+    else:
+        right_panel_html = (
+            f'<div style="display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};flex-wrap:wrap;">'
+            f'<span>☯️ 波段{res_action}&nbsp;&nbsp;週{wk_ph}</span>{wk_dot}<span>&nbsp;日{d_ph}</span>{d_dot}'
+            f'</div>'
+        )
+
     # 1. 報價總覽卡片（零縮排避免被 Markdown 誤判為 code block）
     quote_html = (
         '<div class="quote-card tabular">'
-        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">'
         '<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">'
         f'{stock_title_html}'
         f'<span style="font-size:30px;font-weight:900;color:{price_color};">{_fmt(quote["price"])}</span>'
         f'<span style="font-size:16px;font-weight:800;color:{price_color};">{sign}{_fmt(chg)} ({sign}{chg_pct:.2f}%)</span>'
         '</div>'
-        f'<div style="display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border-radius:8px;font-size:14px;font-weight:700;background:{res_bg};color:{res_fg};border:1px solid {res_bd};flex-wrap:wrap;">'
-        f'<span>☯️ 波段{res_action}&nbsp;&nbsp;週{wk_ph}</span>{wk_dot}<span>&nbsp;日{d_ph}</span>{d_dot}'
-        '</div>'
+        f'{right_panel_html}'
         '</div>'
         '</div>'
     )

@@ -1,9 +1,9 @@
 """
 台股陰陽觀測 - LINE Messaging API 定時推播腳本 (line_notify.py)
 規則：
-1. 盤中 07:00 及 09:00 ~ 14:15（台北時間週一至週五）檢查：整點定時通知、09:00~13:45 每15分轉換通知。
+1. 盤中 09:00 ~ 14:15（台北時間週一至週五）整點檢查：09:00、14:00 定時通知；10:00～13:00 發生陰陽轉換通知。
 2. 若 30分 / 日 / 週 狀態或綜合狀態（雙陽 / 雙陰 / 觀望等）剛切換 -> 立即推播。
-3. 定時推播 LIVE：07:00, 09:00, 10:00, 11:00, 12:00, 13:00, 14:00（容許排程延遲 29 分鐘內補發，同一時段不重複）。
+3. 定時推播 LIVE：09:00、14:00（容許排程延遲 29 分鐘內補發，同一時段不重複）。
 """
 
 import argparse
@@ -28,15 +28,15 @@ LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
 LINE_MULTICAST_URL = "https://api.line.me/v2/bot/message/multicast"
 
 
-FIXED_SLOTS = [(7, 0), (9, 0), (10, 0), (11, 0), (12, 0), (13, 0), (14, 0)]
+FIXED_SLOTS = [(9, 0), (14, 0)]
 
 
 def _is_in_notify_window(now: datetime) -> bool:
-    """台北時間週一至週五 07:00 (06:55~07:15) 及 08:45 ~ 14:15"""
+    """台北時間週一至週五 08:45 ~ 14:15"""
     if now.weekday() >= 5:
         return False
     hhmm = now.hour * 100 + now.minute
-    return (655 <= hhmm <= 715) or (845 <= hhmm <= 1415)
+    return 845 <= hhmm <= 1415
 
 
 def _match_fixed_slot(now: datetime) -> Optional[str]:
@@ -407,8 +407,8 @@ def _build_message(
         f"{sw_txt}\n"
         f"{sh_txt}\n"
         f"━━━━━━━━━━\n"
-        f"定時通知：07:00 09:00~14:00\n"
-        f"陰陽轉換：09:00～13:45 每15分發生轉換通知\n"
+        f"定時通知：09:00、14:00\n"
+        f"陰陽轉換：10:00～13:00 整點發生轉換通知\n"
         f"https://txff-dashboard.streamlit.app/"
     )
 
@@ -452,8 +452,8 @@ def _build_message(
                     sw_box,
                     sh_box,
                     {"type": "separator"},
-                    {"type": "text", "text": "定時通知：07:00 09:00~14:00", "size": "xxs", "color": "#64748b", "wrap": True},
-                    {"type": "text", "text": "陰陽轉換：09:00～13:45 每15分發生轉換通知", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "定時通知：09:00、14:00", "size": "xxs", "color": "#64748b", "wrap": True},
+                    {"type": "text", "text": "陰陽轉換：10:00～13:00 整點發生轉換通知", "size": "xxs", "color": "#64748b", "wrap": True},
                     {
                         "type": "text",
                         "text": "https://txff-dashboard.streamlit.app/",

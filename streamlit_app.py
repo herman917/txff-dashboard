@@ -1085,6 +1085,81 @@ def _render_yinyang_index_card(timeframes: list) -> None:
     st.markdown(card_html, unsafe_allow_html=True)
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _get_15k_taiji_snapshot(capital: float = 300_000.0) -> Dict[str, object]:
+    """每 60 秒快取一次策略 E（15K + 日線濾網）即時操盤訊號"""
+    try:
+        from monitor_15k import compute_signal
+        data = compute_signal(capital)
+        return {"ok": True, **data}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
+    """在陰陽指數下方渲染 15K 太極操盤小卡片（策略 E：15K + 日線濾網）"""
+    s = _get_15k_taiji_snapshot(capital)
+    if not s.get("ok"):
+        st.markdown(
+            '<div class="tabular" style="margin:0 0 12px 0;padding:10px 16px;background:#0f172a;'
+            'border:1px solid #1e293b;border-radius:12px;font-size:12.5px;color:#94a3b8;">'
+            f'⚡ <b style="color:#f8fafc;">15K 太極操盤</b>：暫時無法取得 15K 訊號（{s.get("error", "連線異常")}）'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        return
+
+    tgt = s["tgt"]
+    style_map = {
+        2: ("rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.7)", "#fb7185"),
+        1: ("rgba(249,115,22,0.18)", "#fdba74", "rgba(251,146,60,0.75)", "#fb923c"),
+        0: ("rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "#e2e8f0"),
+        -1: ("rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "#2dd4bf"),
+        -2: ("rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.7)", "#34d399"),
+    }
+    bg, fg, bd, accent = style_map.get(tgt, style_map[0])
+
+    p1d = s["p1d"]
+    p15 = s["p15"]
+    twii = s["twii"]
+    ma20 = s["ma20_15"]
+    if ma20 is not None and twii:
+        ma_pos = "站上" if twii >= ma20 else "跌破"
+        ma_color = "#fb7185" if twii >= ma20 else "#34d399"
+        ma_html = f'大盤 {twii:,.0f} <span style="color:{ma_color};font-weight:700;">{ma_pos}</span> 15K MA20 ({ma20:,.0f})'
+    else:
+        ma_html = f'大盤 {twii:,.0f}' if twii else ''
+
+    p685_txt = f'{s["p685"]:.2f}' if s["p685"] is not None else '--'
+    p632_txt = f'{s["p632"]:.2f}' if s["p632"] is not None else '--'
+
+    card_html = (
+        '<div class="tabular" style="margin:0 0 12px 0;padding:11px 16px;background:#0f172a;'
+        f'border:1px solid {bd};border-radius:12px;display:flex;flex-direction:column;gap:7px;">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        '<span style="font-size:15px;font-weight:800;color:#f8fafc;">⚡ 15K 太極操盤</span>'
+        f'<span style="font-size:13px;font-weight:800;color:{fg};padding:2px 10px;border-radius:999px;'
+        f'background:{bg};border:1px solid {bd};">{s["label"]}</span>'
+        '</div>'
+        '<span style="font-size:11.5px;color:#94a3b8;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+        f'<span>日{p1d}{_phase_dot(p1d)}&nbsp;15K{p15}{_phase_dot(p15)}</span>'
+        f'<span style="color:#64748b;">|</span>'
+        f'<span>更新 {s["now"]}</span>'
+        '</span>'
+        '</div>'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+        f'<div style="font-size:13.5px;font-weight:800;color:{accent};">▶ {s["action"]}</div>'
+        '<div style="font-size:11.5px;color:#cbd5e1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'
+        f'<span>{ma_html}</span>'
+        f'<span style="color:#94a3b8;">00685L <b style="color:#f8fafc;">{p685_txt}</b> · 00632R <b style="color:#f8fafc;">{p632_txt}</b></span>'
+        '</div>'
+        '</div>'
+        '</div>'
+    )
+    st.markdown(card_html, unsafe_allow_html=True)
+
+
 def _render_matrix_component(timeframes: list) -> None:
     """使用 components.html 渲染多週期 K 線看板，支援雙指縮放（15~150 根，預設 45 根）"""
     yy = _compute_yinyang_index(timeframes)
@@ -1613,6 +1688,10 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
 
     # 2. 獨立陰陽指數與操作建議卡片
     _render_yinyang_index_card(timeframes)
+
+    # 2.5 15K 太極操盤小卡片（僅台指期大盤模式顯示）
+    if target == "TXFF":
+        _render_15k_taiji_card()
 
     # 3. 多週期 K 線區（30分 / 日 / 週）收合方塊
     with st.expander("📈 多週期 K 線圖（30分 / 日 / 週）", expanded=False):

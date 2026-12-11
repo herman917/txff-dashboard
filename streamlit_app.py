@@ -551,24 +551,24 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, objec
     }
 
 
-def _get_0900_anchor_key() -> str:
-    """每日 09:00 鎖定一次盤勢推演基準，不隨登入時間重算"""
+def _get_0600_anchor_key() -> str:
+    """每日 06:00 鎖定一次投資早報基準，不隨登入時間重算"""
     from datetime import datetime, timedelta, timezone
 
     tz_tw = timezone(timedelta(hours=8))
     now = datetime.now(tz_tw)
-    if now.weekday() < 5 and now.hour >= 9:
-        dt = now.replace(hour=9, minute=0, second=0, microsecond=0)
+    if now.weekday() < 5 and now.hour >= 6:
+        dt = now.replace(hour=6, minute=0, second=0, microsecond=0)
     else:
-        dt = (now - timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        dt = (now - timedelta(days=1)).replace(hour=6, minute=0, second=0, microsecond=0)
         while dt.weekday() >= 5:
             dt = dt - timedelta(days=1)
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
 @st.cache_data(show_spinner=False)
-def _fetch_external_outlook_factors(anchor_key: str, _v: int = 3) -> Dict[str, Any]:
-    """依每日 09:00 基準抓取盤勢推演指標（美股、09:00 台幣匯率、外資現貨買賣超、外資期貨未平倉）"""
+def _fetch_external_outlook_factors(anchor_key: str, _v: int = 4) -> Dict[str, Any]:
+    """依每日 06:00 基準抓取盤勢推演指標（美股、06:00 台幣匯率、外資現貨買賣超、外資期貨未平倉）"""
     from datetime import datetime, timedelta, timezone
     import math
     import httpx
@@ -578,7 +578,7 @@ def _fetch_external_outlook_factors(anchor_key: str, _v: int = 3) -> Dict[str, A
     try:
         anchor_dt = datetime.strptime(anchor_key, "%Y-%m-%d %H:%M").replace(tzinfo=tz_tw)
     except Exception:
-        anchor_dt = datetime.now(tz_tw).replace(hour=9, minute=0, second=0, microsecond=0)
+        anchor_dt = datetime.now(tz_tw).replace(hour=6, minute=0, second=0, microsecond=0)
 
     out: Dict[str, Any] = {
         "sox_pct": None,
@@ -762,10 +762,10 @@ def _build_outlook_svg(points: list, stroke: str, uid: str = "txf") -> str:
 
 
 def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
-    """綜合台指夜盤、美股、外資現貨/期貨與台幣匯率產出當日 09:00 鎖定盤勢推演文字與縮圖"""
+    """綜合台指夜盤、美股、外資現貨/期貨與台幣匯率產出當日 06:00 投資早報文字與縮圖"""
     import math
-    anchor_key = _get_0900_anchor_key()
-    ext = _fetch_external_outlook_factors(anchor_key, _v=3)
+    anchor_key = _get_0600_anchor_key()
+    ext = _fetch_external_outlook_factors(anchor_key, _v=4)
     night_chg, night_pct = _extract_txff_night_session(candles_30m, anchor_key=anchor_key)
 
     # 1. 開盤氣勢 (夜盤 + 美股科技/ADR)
@@ -905,6 +905,7 @@ def _evaluate_market_outlook(candles_30m: list) -> Dict[str, str]:
         chips.append(f"台幣 {ext['twd_rate']:.2f}({twd_ico}{twd_dir})")
 
     return {
+        "anchor_date": f"{anchor_key[5:7]}/{anchor_key[8:10]}",
         "title": title,
         "desc": desc,
         "factors": ' <span style="color:#475569;">|</span> '.join(chips) if chips else "載入盤前指標中",
@@ -1917,6 +1918,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
+            f'<div style="font-size:11px;font-weight:800;color:#93c5fd;letter-spacing:0.3px;margin-bottom:2px;">📰 投資早報 06:00（{ol["anchor_date"]}）</div>'
             f'<div style="font-size:13.5px;font-weight:900;color:#f8fafc;line-height:1.35;">☯️ {swing_prefix}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
             f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{ol["factors"]}</div>'

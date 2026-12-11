@@ -22,6 +22,11 @@ from indicators import (
     evaluate_all_timeframes,
     evaluate_taiji_resonance,
 )
+from outlook import (
+    evaluate_market_outlook,
+    fetch_external_outlook_factors,
+    get_0600_anchor_key,
+)
 
 TAIPEI_TZ = ZoneInfo("Asia/Taipei")
 LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push"
@@ -183,7 +188,154 @@ async def _fetch_board_snapshot() -> Dict[str, Any]:
 
     # 額外計算 15分K 陰陽狀態供 LINE 推播使用
     res = evaluate_taiji_resonance(tfs)
-    return {"quote": quote, "timeframes": tfs, "resonance": res}
+    return {
+        "quote": quote,
+        "timeframes": tfs,
+        "resonance": res,
+        "candles_30m": snap["candles_by_tf"].get("30m") or [],
+    }
+
+
+def _build_morning_report_message(snapshot: Dict[str, Any], now: datetime) -> Dict[str, Any]:
+    """組裝每日 07:30 發送的太極早報 LINE Flex 訊息與純文字備援"""
+    ak = get_0600_anchor_key(now)
+    ext = fetch_external_outlook_factors(ak)
+    ol = evaluate_market_outlook(snapshot.get("candles_30m") or [], ext=ext, anchor_key=ak)
+
+    tf_map = {t["timeframe"]: t for t in snapshot["timeframes"]}
+    tf_1d = tf_map.get("1d", {})
+    yy = _compute_yinyang_index(snapshot["timeframes"])
+    wk_ph = yy["phases"]["1wk"]["phase"]
+    d_ph = yy["phases"]["1d"]["phase"]
+    ma20_1d_above = (tf_1d.get("ma20") or {}).get("above")
+    swing_op = _action_label(wk_ph, d_ph, ma20_above=ma20_1d_above)
+
+    night_chg = ol.get("night_chg")
+    sox_pct = ext.get("sox_pct")
+    spot_yi = ext.get("foreign_spot_yi")
+    oi = ext.get("foreign_oi")
+    oi_chg = ext.get("foreign_oi_chg")
+    twd_rate = ext.get("twd_rate")
+    twd_pct = ext.get("twd_pct")
+
+    def _fmt_arrow(val: Optional[float], text_val: str, invert: bool = False) -> Tuple[str, str]:
+        if val is None or val == 0:
+            return f"▬ {text_val}", "#475569"
+        is_up = val > 0
+        bullish = (not is_up) if invert else is_up
+        col = "#dc2626" if bullish else "#059669"
+        sym = "▲" if is_up else "▼"
+        return f"{sym} {text_val}", col
+
+    night_txt, night_col = _fmt_arrow(night_chg, f"{'+' if (night_chg or 0) > 0 else ''}{night_chg:,.0f} 點" if night_chg is not None else "--")
+    sox_txt, sox_col = _fmt_arrow(sox_pct, f"{'+' if (sox_pct or 0) > 0 else ''}{sox_pct:.2f}%" if sox_pct is not None else "--")
+    spot_txt, spot_col = _fmt_arrow(spot_yi, f"{'+' if (spot_yi or 0) > 0 else ''}{spot_yi:,.1f} 億" if spot_yi is not None else "--")
+
+    if oi is not None:
+        oi_base = f"淨多 {oi/1e4:.1f} 萬" if oi >= 0 else f"淨空 {abs(oi)/1e4:.1f} 萬"
+        if oi_chg is not None and oi_chg != 0:
+            sym = "▲" if ((oi < 0 and oi_chg < 0) or (oi >= 0 and oi_chg > 0)) else "▼"
+            oi_txt = f"{oi_base} ({sym}{abs(oi_chg):,})"
+            oi_col = "#059669" if oi_chg < 0 else "#dc2626"
+        else:
+            oi_txt, oi_col = oi_base, "#1e293b"
+    else:
+        oi_txt, oi_col = "--", "#475569"
+
+    if twd_rate is not None:
+        tp = twd_pct or 0.0
+        if tp >= 0.08:
+            twd_txt, twd_col = f"{twd_rate:.2f} (▲貶)", "#059669"
+        elif tp <= -0.08:
+            twd_txt, twd_col = f"{twd_rate:.2f} (▼升)", "#dc2626"
+        else:
+            twd_txt, twd_col = f"{twd_rate:.2f} (▬平)", "#475569"
+    else:
+        twd_txt, twd_col = "--", "#475569"
+
+    def _kv_row(k: str, v: str, v_col: str) -> Dict[str, Any]:
+        return {
+            "type": "box",
+            "layout": "horizontal",
+            "contents": [
+                {"type": "text", "text": k, "size": "xs", "color": "#64748b", "flex": 2},
+                {"type": "text", "text": v, "size": "xs", "color": v_col, "weight": "bold", "align": "end", "flex": 3},
+            ],
+        }
+
+    text = (
+        f"📰 太極早報 06:00（{ol['anchor_date']}）\n"
+        f"推演：{ol['title']}\n"
+        f"{ol['desc']}\n"
+        f"{ol['path_text']}\n"
+        f"━━━━━━━━━━\n"
+        f"波段：{swing_op}（週{wk_ph} · 日{d_ph}）\n"
+        f"台指夜盤：{night_txt}\n"
+        f"費半指數：{sox_txt}\n"
+        f"外資現貨：{spot_txt}\n"
+        f"外資期貨：{oi_txt}\n"
+        f"台幣匯率：{twd_txt}\n"
+        f"━━━━━━━━━━\n"
+        f"https://txff-dashboard.streamlit.app/"
+    )
+
+    flex_msg = {
+        "type": "flex",
+        "altText": f"📰 太極早報（{ol['anchor_date']}）{ol['title']}｜夜盤 {night_txt}",
+        "contents": {
+            "type": "bubble",
+            "size": "kilo",
+            "header": {
+                "type": "box",
+                "layout": "vertical",
+                "backgroundColor": ol["header_bg"],
+                "paddingAll": "12px",
+                "contents": [
+                    {"type": "text", "text": f"📰 太極早報 06:00（{ol['anchor_date']}）", "color": "#ffffff", "weight": "bold", "size": "sm"},
+                    {"type": "text", "text": f"發送時間：{now.strftime('%m/%d %H:%M')}", "color": "#e2e8f0", "size": "xs", "margin": "xs"},
+                ],
+            },
+            "body": {
+                "type": "box",
+                "layout": "vertical",
+                "spacing": "sm",
+                "paddingAll": "12px",
+                "contents": [
+                    {"type": "text", "text": ol["title"], "weight": "bold", "size": "lg", "color": "#0f172a"},
+                    {"type": "text", "text": ol["desc"], "size": "xs", "color": "#334155", "wrap": True},
+                    {
+                        "type": "box",
+                        "layout": "vertical",
+                        "backgroundColor": "#f8fafc",
+                        "cornerRadius": "8px",
+                        "paddingAll": "8px",
+                        "contents": [
+                            {"type": "text", "text": ol["path_text"], "size": "xs", "weight": "bold", "color": "#1e293b", "wrap": True}
+                        ],
+                    },
+                    {"type": "separator"},
+                    {"type": "text", "text": f"☯️ 波段：{swing_op}（週{wk_ph} · 日{d_ph}）", "size": "xs", "weight": "bold", "color": "#0f172a", "wrap": True},
+                    {"type": "separator"},
+                    _kv_row("台指夜盤", night_txt, night_col),
+                    _kv_row("費半指數", sox_txt, sox_col),
+                    _kv_row("外資現貨", spot_txt, spot_col),
+                    _kv_row("外資期貨", oi_txt, oi_col),
+                    _kv_row("台幣匯率", twd_txt, twd_col),
+                    {"type": "separator"},
+                    {
+                        "type": "text",
+                        "text": "開啟太極陰陽即時看板 →",
+                        "size": "xs",
+                        "color": "#2563eb",
+                        "weight": "bold",
+                        "align": "center",
+                        "action": {"type": "uri", "label": "開啟看板", "uri": "https://txff-dashboard.streamlit.app/"},
+                    },
+                ],
+            },
+        },
+    }
+    return {"text": text, "message": flex_msg}
 
 
 def _build_message(
@@ -491,18 +643,63 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="LINE 陰陽觀測推播")
     parser.add_argument("--dry-run", action="store_true", help="僅印出訊息，不實際發送 LINE")
     parser.add_argument("--force", action="store_true", help="忽略時段與防重複限制，強制發送")
+    parser.add_argument("--mode", choices=["auto", "morning", "intraday"], default=os.getenv("NOTIFY_MODE", "auto"), help="推播模式")
     args = parser.parse_args()
 
     now = datetime.now(TAIPEI_TZ)
     force = args.force or os.getenv("FORCE_SEND", "") == "1"
+    hhmm = now.hour * 100 + now.minute
+
+    mode = args.mode
+    if mode == "auto":
+        if now.weekday() < 5 and (720 <= hhmm <= 759):
+            mode = "morning"
+        elif _is_in_notify_window(now):
+            mode = "intraday"
+        elif not force and not args.dry_run:
+            print(f"[SKIP] 非推播時段 ({now.strftime('%Y-%m-%d %H:%M')})")
+            return
+        else:
+            mode = "intraday"
+
+    state_path = Path(os.getenv("LINE_STATE_FILE", ".line_notify_state.json"))
+    prev = _load_state(state_path)
+    today_prefix = now.strftime("%Y-%m-%d")
+
+    if mode == "morning":
+        if not force and not args.dry_run:
+            if now.weekday() >= 5 or not (720 <= hhmm <= 759):
+                print(f"[SKIP] 非太極早報時段 ({now.strftime('%Y-%m-%d %H:%M')})")
+                return
+            if prev.get("morning_date") == today_prefix:
+                print(f"[SKIP] 今日太極早報已發送 ({today_prefix})")
+                return
+
+        snapshot = asyncio.run(_fetch_board_snapshot())
+        msg = _build_morning_report_message(snapshot, now)
+        if args.dry_run:
+            print("--- MORNING DRY RUN ---")
+            print(msg["text"])
+            return
+
+        token = (os.getenv("LINE_MORNING_CHANNEL_ACCESS_TOKEN", "").strip() or os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip())
+        target_id = (os.getenv("LINE_MORNING_TARGET_ID", "").strip() or os.getenv("LINE_TARGET_ID", "").strip())
+        if not token or not target_id:
+            raise RuntimeError("請設定環境變數 LINE_MORNING_CHANNEL_ACCESS_TOKEN / LINE_CHANNEL_ACCESS_TOKEN 與 TARGET_ID")
+
+        _send_line_push(token, target_id, msg["message"])
+        new_state = dict(prev)
+        new_state["morning_date"] = today_prefix
+        new_state["updated_at"] = now.isoformat()
+        _save_state(state_path, new_state)
+        print(f"[SENT] 📰 太極早報 -> {target_id}")
+        return
+
     if not force and not args.dry_run and not _is_in_notify_window(now):
         print(f"[SKIP] 非盤中推播時段 ({now.strftime('%Y-%m-%d %H:%M')})")
         return
 
-    state_path = Path(os.getenv("LINE_STATE_FILE", ".line_notify_state.json"))
-    prev = _load_state(state_path)
     prev_sig: Optional[str] = prev.get("last_sig")
-    today_prefix = now.strftime("%Y-%m-%d")
     sent_slots = [s for s in (prev.get("sent_slots") or []) if s.startswith(today_prefix)]
     matched_slot = _match_fixed_slot(now)
 
@@ -553,7 +750,15 @@ def main() -> None:
     _send_line_push(token, target_id, msg["message"])
     if matched_slot and matched_slot not in sent_slots:
         sent_slots.append(matched_slot)
-    _save_state(state_path, {"last_sig": sig, "sent_slots": sent_slots, "updated_at": now.isoformat()})
+    _save_state(
+        state_path,
+        {
+            "last_sig": sig,
+            "sent_slots": sent_slots,
+            "morning_date": prev.get("morning_date", ""),
+            "updated_at": now.isoformat(),
+        },
+    )
     print(f"[SENT] {event_tag} -> {target_id}")
 
 

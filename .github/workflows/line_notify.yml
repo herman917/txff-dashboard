@@ -7,6 +7,10 @@ on:
         description: '忽略時段與防重複限制，強制發送一則測試'
         required: false
         default: 'false'
+      mode:
+        description: '推播模式 (auto / morning / intraday)'
+        required: false
+        default: 'auto'
 
 concurrency:
   group: line-notify-lock
@@ -38,5 +42,8 @@ jobs:
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_TARGET_ID: ${{ secrets.LINE_TARGET_ID }}
+          LINE_MORNING_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_MORNING_CHANNEL_ACCESS_TOKEN }}
+          LINE_MORNING_TARGET_ID: ${{ secrets.LINE_MORNING_TARGET_ID }}
           FORCE_SEND: ${{ github.event.inputs.force_send == 'true' && '1' || '0' }}
+          NOTIFY_MODE: ${{ github.event.inputs.mode || 'auto' }}
         run: python line_notify.py

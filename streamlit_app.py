@@ -1123,12 +1123,21 @@ def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
     p15 = s["p15"]
     twii = s["twii"]
     ma20 = s["ma20_15"]
+    bias_pct = s.get("bias_pct")
     if ma20 is not None and twii:
         ma_pos = "站上" if twii >= ma20 else "跌破"
         ma_color = "#fb7185" if twii >= ma20 else "#34d399"
-        ma_html = f'大盤 {twii:,.0f} <span style="color:{ma_color};font-weight:700;">{ma_pos}</span> 15K MA20 ({ma20:,.0f})'
+        bias_txt = f' · 乖離 {bias_pct:+.2f}%' if bias_pct is not None else ''
+        ma_html = f'大盤 {twii:,.0f} <span style="color:{ma_color};font-weight:700;">{ma_pos}</span> 15K MA20 ({ma20:,.0f}{bias_txt})'
     else:
         ma_html = f'大盤 {twii:,.0f}' if twii else ''
+
+    filter_tags = s.get("filter_tags") or []
+    tags_html = "".join(
+        '<span style="font-size:11px;font-weight:700;color:#fde68a;padding:1px 8px;border-radius:999px;'
+        f'background:rgba(245,158,11,0.14);border:1px solid rgba(251,191,36,0.4);">{tag}</span>'
+        for tag in filter_tags
+    )
 
     p685_txt = f'{s["p685"]:.2f}' if s["p685"] is not None else '--'
     p632_txt = f'{s["p632"]:.2f}' if s["p632"] is not None else '--'
@@ -1141,6 +1150,7 @@ def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
         '<span style="font-size:15px;font-weight:800;color:#f8fafc;">⚡ 15K 太極操盤</span>'
         f'<span style="font-size:13px;font-weight:800;color:{fg};padding:2px 10px;border-radius:999px;'
         f'background:{bg};border:1px solid {bd};">{s["label"]}</span>'
+        f'{tags_html}'
         '</div>'
         '<span style="font-size:11.5px;color:#94a3b8;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">'
         f'<span>日{p1d}{_phase_dot(p1d)}&nbsp;15K{p15}{_phase_dot(p15)}</span>'

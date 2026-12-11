@@ -1918,7 +1918,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         right_panel_html = (
             f'<div class="outlook-card" style="background:{ol["bg"]};border:1px solid {ol["bd"]};">'
             f'<div class="outlook-text">'
-            f'<div style="font-size:11px;font-weight:800;color:#93c5fd;letter-spacing:0.3px;margin-bottom:2px;">📰 投資早報 06:00（{ol["anchor_date"]}）</div>'
+            f'<div style="font-size:11px;font-weight:800;color:#93c5fd;letter-spacing:0.3px;margin-bottom:2px;">📰 太極早報 06:00（{ol["anchor_date"]}）</div>'
             f'<div style="font-size:13.5px;font-weight:900;color:#f8fafc;line-height:1.35;">☯️ {swing_prefix}</div>'
             f'<div style="font-size:12px;color:#e2e8f0;margin-top:2px;line-height:1.35;">{ol["desc"]}</div>'
             f'<div style="font-size:11px;color:#94a3b8;margin-top:3px;line-height:1.4;">{ol["factors"]}</div>'

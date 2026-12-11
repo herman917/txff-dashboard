@@ -1085,9 +1085,9 @@ def _render_yinyang_index_card(timeframes: list) -> None:
     st.markdown(card_html, unsafe_allow_html=True)
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=280, show_spinner=False)
 def _get_15k_taiji_snapshot(capital: float = 300_000.0) -> Dict[str, object]:
-    """每 60 秒快取一次策略 E（15K + 日線濾網）即時操盤訊號"""
+    """每 5 分鐘（280 秒 TTL 對齊 300 秒自動刷新）快取一次策略 E 即時操盤訊號"""
     try:
         from monitor_15k import compute_signal
         data = compute_signal(capital)
@@ -1582,7 +1582,10 @@ def _render_matrix_component(timeframes: list) -> None:
     components.html(html_doc, height=comp_height, scrolling=False)
 
 
+@st.fragment(run_every=300)
 def render_live_board(target: str, stock_code: str, force: bool) -> None:
+    if force:
+        _get_15k_taiji_snapshot.clear()
     if target == "STOCK" and not stock_code.strip():
         st.info("請輸入台股代號或股名（例如：2330、台積電、定穎）並按 Enter 或點擊「查詢個股」。")
         return

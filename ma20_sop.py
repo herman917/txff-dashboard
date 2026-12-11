@@ -298,29 +298,29 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
         if snap.get('breakout_buy'):
             return {
                 'code': 'buy_1',
-                'badge': '🔴 突破買進 (建第1筆 50%)',
+                'badge': '🔴 突破買進 (第1筆)',
                 'tone': 'bull',
-                'action': f'大盤已站上突破線 {buy_line:,.0f} → 尾盤買進 00685L 第 1 筆 {half_lots} 張（現價 {p685:.2f}）',
+                'action': f'大盤已站上突破線 {buy_line:,.0f} → 尾盤買進 00685L 第 1 筆（1 單位，現價 {p685:.2f}）',
                 'pnl': 0,
                 'pnl_pct': 0.0,
-                'suggest_add_lots': half_lots,
+                'suggest_add_lots': 1,
             }
         if snap.get('pullback_buy'):
             return {
                 'code': 'buy_1',
-                'badge': '🟠 回測買進 (建第1筆 50%)',
+                'badge': '🟠 回測買進 (第1筆)',
                 'tone': 'warn',
-                'action': f'00685L 回測日 MA20 ({snap["ma20_685"]:.2f}) 有守 → 尾盤買進第 1 筆 {half_lots} 張（現價 {p685:.2f}）',
+                'action': f'00685L 回測日 MA20 ({snap["ma20_685"]:.2f}) 有守 → 尾盤買進第 1 筆（1 單位，現價 {p685:.2f}）',
                 'pnl': 0,
                 'pnl_pct': 0.0,
-                'suggest_add_lots': half_lots,
+                'suggest_add_lots': 1,
             }
         return {
             'code': 'cash',
-            'badge': '⚪ 防禦空手 (100%現金)',
+            'badge': '⚪ 防禦空手',
             'tone': 'neutral',
             'action': (
-                f'抱緊現金不動｜大盤距突破買進線 {buy_line:,.0f} 還差 '
+                f'空手觀望不動｜大盤距突破買進線 {buy_line:,.0f} 還差 '
                 f'{snap["dist_buy_pts"]:+,.0f} 點 ({snap["dist_buy_pct"]:+.2f}%)'
             ),
             'pnl': 0,
@@ -332,28 +332,24 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
     if snap.get('breakdown_sell'):
         return {
             'code': 'sell_all',
-            'badge': '🟢 跌破清倉 (全出轉現金)',
+            'badge': '🟢 跌破清倉 (全出)',
             'tone': 'danger',
-            'action': f'🚨 大盤跌破清倉線 {sell_line:,.0f} → 尾盤全部賣出 00685L {lots} 張轉 100% 現金！',
+            'action': f'🚨 大盤跌破清倉線 {sell_line:,.0f} → 尾盤全部賣出 00685L {lots} 張轉空手！',
             'pnl': pnl,
             'pnl_pct': pnl_pct,
             'suggest_add_lots': 0,
         }
 
     if tranches == 1 and 1 <= days_since <= 4 and p685 > 0 and p685 < first_px:
-        rem_cash = max(0.0, capital - lots * avg * 1000 * (1.0 + FEE_BUY))
-        add_lots = int(rem_cash // (p685 * 1000 * (1.0 + FEE_BUY))) if p685 > 0 else half_lots
-        add_lots = max(1, add_lots) if rem_cash >= p685 * 1000 else 0
-        if add_lots > 0:
-            return {
-                'code': 'buy_2',
-                'badge': '🟠 補滿第2筆 (低點加碼)',
-                'tone': 'warn',
-                'action': f'00685L 現價 {p685:.2f} 低於第 1 筆 {first_px:.2f} 且大盤守線 → 尾盤補滿 {add_lots} 張',
-                'pnl': pnl,
-                'pnl_pct': pnl_pct,
-                'suggest_add_lots': add_lots,
-            }
+        return {
+            'code': 'buy_2',
+            'badge': '🟠 補第2筆 (低點加碼)',
+            'tone': 'warn',
+            'action': f'00685L 現價 {p685:.2f} 低於第 1 筆 {first_px:.2f} 且大盤守線 → 尾盤補第 2 筆（+1 單位）',
+            'pnl': pnl,
+            'pnl_pct': pnl_pct,
+            'suggest_add_lots': 1,
+        }
 
     return {
         'code': 'hold',

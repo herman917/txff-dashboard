@@ -1164,7 +1164,7 @@ def _render_ma20_sop_card(capital: float = 300_000.0) -> None:
         '</div>'
         '<div style="padding:6px 9px;background:#020617;border:1px solid #1e293b;border-radius:8px;">'
         '<div style="font-size:10.5px;color:#94a3b8;">00685L 現價 / 日 MA20</div>'
-        f'<div style="font-size:12.5px;font-weight:800;color:#f8fafc;">{s["p685"]:.2f} <span style="color:#64748b;">/</span> {s["ma20_685"]:.2f} <span style="font-size:11px;color:#38bdf8;">(半倉 {s["half_lots"]}張)</span></div>'
+        f'<div style="font-size:12.5px;font-weight:800;color:#f8fafc;">{s["p685"]:.2f} <span style="color:#64748b;">/</span> {s["ma20_685"]:.2f}</div>'
         '</div>'
         '</div>'
     )
@@ -1193,20 +1193,19 @@ def _render_ma20_sop_card(capital: float = 300_000.0) -> None:
     pos_title = (
         f'💼 我的 00685L 倉位：{pos["lots"]} 張 @ {pos["avg_price"]:.2f}（第 {pos.get("tranches", 1)}/2 筆）'
         if pos.get("lots", 0) > 0
-        else '💼 我的 00685L 倉位：目前空手（100% 現金 30 萬）'
+        else '💼 我的 00685L 倉位：目前空手'
     )
     with st.expander(pos_title, expanded=False):
         b1, b2, b3 = st.columns(3)
         with b1:
-            if st.button(f'📥 建第 1 筆 ({s["half_lots"]}張)', key="btn_sop_buy1", disabled=(pos.get("lots", 0) > 0 or s["p685"] <= 0), use_container_width=True):
-                st.session_state["ma20_sop_pos"] = save_sop_position(s["half_lots"], s["p685"], 1, s["p685"], s["today_iso"])
+            if st.button('📥 建第 1 筆 (1張)', key="btn_sop_buy1", disabled=(pos.get("lots", 0) > 0 or s["p685"] <= 0), use_container_width=True):
+                st.session_state["ma20_sop_pos"] = save_sop_position(1, s["p685"], 1, s["p685"], s["today_iso"])
                 st.rerun()
         with b2:
             can_buy2 = pos.get("lots", 0) > 0 and pos.get("tranches", 1) == 1 and s["p685"] > 0
-            add_n = act.get("suggest_add_lots") or s["half_lots"]
-            if st.button(f'➕ 補滿第 2 筆 (+{add_n}張)', key="btn_sop_buy2", disabled=not can_buy2, use_container_width=True):
-                new_lots = int(pos["lots"]) + int(add_n)
-                new_avg = (pos["lots"] * pos["avg_price"] + add_n * s["p685"]) / new_lots
+            if st.button('➕ 補第 2 筆 (共2張)', key="btn_sop_buy2", disabled=not can_buy2, use_container_width=True):
+                new_lots = int(pos["lots"]) + 1
+                new_avg = (pos["lots"] * pos["avg_price"] + 1 * s["p685"]) / new_lots
                 st.session_state["ma20_sop_pos"] = save_sop_position(new_lots, new_avg, 2, pos["first_buy_price"], pos["first_buy_date"])
                 st.rerun()
         with b3:
@@ -1793,9 +1792,9 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             """<div style="padding:12px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.75;color:#cbd5e1;">
 <div><b style="color:#f8fafc;">核心概念：</b>每天只需在 <b style="color:#fde68a;">13:00 ~ 13:30 尾盤</b> 確認「加權指數日 MA20」位置，專心操作 <b style="color:#fb7185;">00685L</b>（不做 00632R、空頭即 100% 現金空手）。</div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">4 句話操作 SOP（本金 30 萬版）：</b></div>
-  <div><span style="color:#fb7185;font-weight:800;">1. 買進第 1 筆（50% ≈ 15 萬）：</span>空手時，大盤收盤站上 <b style="color:#f8fafc;">MA20 × 1.015</b>（突破買），或大盤 ≥ MA20 且 00685L 回測自身 MA20 附近沒破 → 尾盤買進一半。</div>
-  <div><span style="color:#fdba74;font-weight:800;">2. 買進第 2 筆（50% ≈ 15 萬）：</span>買完 <b style="color:#f8fafc;">1～2 天內</b>，若 00685L 出現比第 1 筆更低價（且大盤仍守在 MA20 × 0.985 之上）→ 尾盤補滿另一半；未回測直接上漲則抱第 1 筆不追高。</div>
+  <div><b style="color:#f8fafc;">4 句話操作 SOP（以第 1 筆 1 張、第 2 筆共 2 張為標準單位，實際張數依個人資金等比換算）：</b></div>
+  <div><span style="color:#fb7185;font-weight:800;">1. 買進第 1 筆（1 張 / 50%）：</span>空手時，大盤收盤站上 <b style="color:#f8fafc;">MA20 × 1.015</b>（突破買），或大盤 ≥ MA20 且 00685L 回測自身 MA20 附近沒破 → 尾盤買進第 1 筆。</div>
+  <div><span style="color:#fdba74;font-weight:800;">2. 補滿第 2 筆（共 2 張 / 100%）：</span>買完 <b style="color:#f8fafc;">1～2 天內</b>，若 00685L 出現比第 1 筆更低價（且大盤仍守在 MA20 × 0.985 之上）→ 尾盤補滿第 2 筆；未回測直接上漲則抱第 1 筆不追高。</div>
   <div><span style="color:#38bdf8;font-weight:800;">3. 抱著不動（不設停利）：</span>買進後一路抱著吃跳空與主升段，不因前高或黑 K 提前賣出。</div>
   <div><span style="color:#34d399;font-weight:800;">4. 全部清倉（唯一賣點）：</span>大盤收盤跌破 <b style="color:#f8fafc;">MA20 × 0.985</b> → 尾盤全數賣光轉 100% 現金空手。</div>
 </div>

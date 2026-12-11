@@ -1096,18 +1096,18 @@ def _get_15k_taiji_snapshot(capital: float = 300_000.0) -> Dict[str, object]:
         return {"ok": False, "error": str(e)}
 
 
-def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
-    """在陰陽指數下方渲染 15K 太極操盤小卡片（策略 E：15K + 日線濾網）"""
+def _render_15k_taiji_card(capital: float = 300_000.0) -> int:
+    """在陰陽指數下方渲染 15K 太極操盤小卡片（A 系統：15K + 日線濾網），回傳目標部位代碼"""
     s = _get_15k_taiji_snapshot(capital)
     if not s.get("ok"):
         st.markdown(
             '<div class="tabular" style="margin:0 0 12px 0;padding:10px 16px;background:#0f172a;'
             'border:1px solid #1e293b;border-radius:12px;font-size:12.5px;color:#94a3b8;">'
-            f'⚡ <b style="color:#f8fafc;">15K 太極操盤</b>：暫時無法取得 15K 訊號（{s.get("error", "連線異常")}）'
+            f'⚡ <b style="color:#f8fafc;">A 系統 · 15K 太極操盤</b>：暫時無法取得 15K 訊號（{s.get("error", "連線異常")}）'
             '</div>',
             unsafe_allow_html=True,
         )
-        return
+        return 0
 
     tgt = s["tgt"]
     style_map = {
@@ -1147,7 +1147,7 @@ def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
         f'border:1px solid {bd};border-radius:12px;display:flex;flex-direction:column;gap:7px;">'
         '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
-        '<span style="font-size:15px;font-weight:800;color:#f8fafc;">⚡ 15K 太極操盤</span>'
+        '<span style="font-size:15px;font-weight:800;color:#f8fafc;">⚡ A 系統 · 15K 太極操盤</span>'
         f'<span style="font-size:13px;font-weight:800;color:{fg};padding:2px 10px;border-radius:999px;'
         f'background:{bg};border:1px solid {bd};">{s["label"]}</span>'
         f'{tags_html}'
@@ -1163,6 +1163,100 @@ def _render_15k_taiji_card(capital: float = 300_000.0) -> None:
         '<div style="font-size:11.5px;color:#cbd5e1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'
         f'<span>{ma_html}</span>'
         f'<span style="color:#94a3b8;">00685L <b style="color:#f8fafc;">{p685_txt}</b> · 00632R <b style="color:#f8fafc;">{p632_txt}</b></span>'
+        '</div>'
+        '</div>'
+        '</div>'
+    )
+    st.markdown(card_html, unsafe_allow_html=True)
+    return int(tgt)
+
+
+@st.cache_data(ttl=280, show_spinner=False)
+def _get_strategy_b_snapshot(capital: float = 300_000.0) -> Dict[str, object]:
+    """每 5 分鐘快取一次 B 系統（VWAP + ORB + 2330 實戰短沖）訊號"""
+    try:
+        from strategy_b import compute_strategy_b
+        data = compute_strategy_b(capital)
+        return {"ok": True, **data}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _render_strategy_b_card(tgt_a: int = 0, capital: float = 300_000.0) -> None:
+    """渲染 B 系統（短沖實戰系統：VWAP + ORB + 2330）卡片，並顯示與 A 系統的 A/B 共振狀態"""
+    b = _get_strategy_b_snapshot(capital)
+    if not b.get("ok"):
+        st.markdown(
+            '<div class="tabular" style="margin:0 0 12px 0;padding:10px 16px;background:#0f172a;'
+            'border:1px solid #1e293b;border-radius:12px;font-size:12.5px;color:#94a3b8;">'
+            f'🎯 <b style="color:#f8fafc;">B 系統 · 短沖實戰 (VWAP+ORB)</b>：暫時無法取得訊號（{b.get("error", "連線異常")}）'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        return
+
+    tgt_b = int(b["tgt"])
+    style_map = {
+        2: ("rgba(225,29,72,0.22)", "#fda4af", "rgba(244,63,94,0.7)", "#fb7185"),
+        1: ("rgba(249,115,22,0.18)", "#fdba74", "rgba(251,146,60,0.75)", "#fb923c"),
+        0: ("rgba(51,65,85,0.4)", "#f8fafc", "rgba(148,163,184,0.45)", "#e2e8f0"),
+        -1: ("rgba(20,184,166,0.18)", "#5eead4", "rgba(45,212,191,0.75)", "#2dd4bf"),
+        -2: ("rgba(5,150,105,0.22)", "#6ee7b7", "rgba(16,185,129,0.7)", "#34d399"),
+    }
+    bg, fg, bd, accent = style_map.get(tgt_b, style_map[0])
+
+    # A/B 雙系統共振對照膠囊
+    if tgt_a > 0 and tgt_b > 0:
+        ab_txt, ab_col, ab_bg, ab_bd = "🔥 A/B 同向做多共振", "#fda4af", "rgba(225,29,72,0.22)", "rgba(244,63,94,0.65)"
+    elif tgt_a < 0 and tgt_b < 0:
+        ab_txt, ab_col, ab_bg, ab_bd = "🔥 A/B 同向做空共振", "#6ee7b7", "rgba(5,150,105,0.22)", "rgba(16,185,129,0.65)"
+    elif tgt_a * tgt_b < 0:
+        ab_txt, ab_col, ab_bg, ab_bd = "⚔️ A/B 多空打架(觀望)", "#fde68a", "rgba(245,158,11,0.18)", "rgba(251,191,36,0.55)"
+    elif tgt_a == 0 and tgt_b == 0:
+        ab_txt, ab_col, ab_bg, ab_bd = "✅ A/B 一致空手", "#cbd5e1", "rgba(51,65,85,0.4)", "rgba(148,163,184,0.4)"
+    else:
+        ab_txt, ab_col, ab_bg, ab_bd = "⚖️ 單邊訊號(輕倉驗證)", "#bae6fd", "rgba(14,165,233,0.16)", "rgba(56,189,248,0.45)"
+
+    ab_badge = (
+        f'<span style="font-size:11.5px;font-weight:800;color:{ab_col};padding:2px 9px;border-radius:999px;'
+        f'background:{ab_bg};border:1px solid {ab_bd};">{ab_txt}</span>'
+    )
+
+    tags_html = "".join(
+        '<span style="font-size:11px;font-weight:700;color:#fde68a;padding:1px 8px;border-radius:999px;'
+        f'background:rgba(245,158,11,0.14);border:1px solid rgba(251,191,36,0.4);">{t}</span>'
+        for t in (b.get("tags") or [])
+    )
+
+    orb_txt = f'ORB {b["orb_lo"]:,.0f}~{b["orb_hi"]:,.0f} ({b["orb_pos"]})' if (b.get("orb_lo") and b.get("orb_hi")) else 'ORB 計算中'
+    v685 = f'{b["vwap_685"]:.2f}' if b.get("vwap_685") is not None else '--'
+    v632 = f'{b["vwap_632"]:.2f}' if b.get("vwap_632") is not None else '--'
+    tsm_col = "#fb7185" if b.get("tsm_state") == "強" else ("#34d399" if b.get("tsm_state") == "弱" else "#94a3b8")
+    p2330_txt = f'{b["p2330"]:,.0f}' if b.get("p2330") is not None else '--'
+    tsm_html = f'2330 <b style="color:{tsm_col};">{p2330_txt}({b.get("tsm_state", "平")})</b>'
+
+    card_html = (
+        '<div class="tabular" style="margin:0 0 12px 0;padding:11px 16px;background:#0b1220;'
+        f'border:1px solid {bd};border-radius:12px;display:flex;flex-direction:column;gap:7px;">'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
+        '<span style="font-size:15px;font-weight:800;color:#f8fafc;">🎯 B 系統 · 短沖實戰 (VWAP+ORB)</span>'
+        f'<span style="font-size:13px;font-weight:800;color:{fg};padding:2px 10px;border-radius:999px;'
+        f'background:{bg};border:1px solid {bd};">{b["label"]}</span>'
+        f'{ab_badge}'
+        f'{tags_html}'
+        '</div>'
+        '<span style="font-size:11.5px;color:#94a3b8;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">'
+        f'<span>{tsm_html}</span>'
+        '<span style="color:#64748b;">|</span>'
+        f'<span>更新 {b["now"]}</span>'
+        '</span>'
+        '</div>'
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+        f'<div style="font-size:13.5px;font-weight:800;color:{accent};">▶ {b["action"]}</div>'
+        '<div style="font-size:11.5px;color:#cbd5e1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">'
+        f'<span>{orb_txt}</span>'
+        f'<span style="color:#94a3b8;">VWAP: 00685L <b style="color:#f8fafc;">{v685}</b> · 00632R <b style="color:#f8fafc;">{v632}</b></span>'
         '</div>'
         '</div>'
         '</div>'
@@ -1586,6 +1680,7 @@ def _render_matrix_component(timeframes: list) -> None:
 def render_live_board(target: str, stock_code: str, force: bool) -> None:
     if force:
         _get_15k_taiji_snapshot.clear()
+        _get_strategy_b_snapshot.clear()
     if target == "STOCK" and not stock_code.strip():
         st.info("請輸入台股代號或股名（例如：2330、台積電、定穎）並按 Enter 或點擊「查詢個股」。")
         return
@@ -1702,9 +1797,10 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
     # 2. 獨立陰陽指數與操作建議卡片
     _render_yinyang_index_card(timeframes)
 
-    # 2.5 15K 太極操盤小卡片（僅台指期大盤模式顯示）
+    # 2.5 A/B 雙軌短沖操盤小卡片（僅台指期大盤模式顯示）
     if target == "TXFF":
-        _render_15k_taiji_card()
+        tgt_a = _render_15k_taiji_card()
+        _render_strategy_b_card(tgt_a=tgt_a)
 
     # 3. 多週期 K 線區（30分 / 日 / 週）收合方塊
     with st.expander("📈 多週期 K 線圖（30分 / 日 / 週）", expanded=False):

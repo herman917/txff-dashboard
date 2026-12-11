@@ -119,8 +119,9 @@ def compute_strategy_b(capital: float = 300_000.0):
     orb_hi, orb_lo = _calc_orb(bars_twii)
 
     hm = now.hour * 60 + now.minute
-    is_building_orb = (now.weekday() < 5) and (9 * 60 <= hm < 9 * 60 + 30)
-    is_fri_close = (now.weekday() == 4) and (hm >= 13 * 60)
+    is_market_open = (now.weekday() < 5) and ((9 * 60) <= hm <= (13 * 60 + 30))
+    is_building_orb = is_market_open and (hm < 9 * 60 + 30)
+    is_fri_close = is_market_open and (now.weekday() == 4) and (hm >= 13 * 60)
 
     # 2330 領先指標狀態
     if p2330 is not None and vwap_2330 is not None:
@@ -130,12 +131,16 @@ def compute_strategy_b(capital: float = 300_000.0):
         tsm_bull = None
         tsm_state = '平'
 
-    # B 系統判定：ORB 突破 + VWAP 站穩/跌破 + 2330 驗證
+    # B 系統判定：非盤中自動歸零空手；盤中依 ORB 突破 + VWAP + 2330 驗證
     tags = []
     tgt = 0
-    orb_pos = '箱內'
+    orb_pos = '盤後歸零'
 
-    if is_building_orb:
+    if not is_market_open:
+        tgt = 0
+        orb_pos = '非盤中'
+        tags.append('🌙 非盤中自動歸零')
+    elif is_building_orb:
         tgt = 0
         orb_pos = '建箱中'
         tags.append('⏳ 09:00~09:30 建箱觀察')
@@ -181,7 +186,7 @@ def compute_strategy_b(capital: float = 300_000.0):
         -2: '🟢 強空 (ORB+VWAP共振)',
     }
 
-    action_text = '箱內整理／條件未齊，100% 空手'
+    action_text = '非盤中空手等待開盤（下個交易日 09:30 後啟動）' if not is_market_open else '箱內整理／條件未齊，100% 空手'
     stop_price = None
     target_price = None
     lots_total = 0

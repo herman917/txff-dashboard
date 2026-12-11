@@ -1235,8 +1235,37 @@ def _render_strategy_b_card(tgt_a: int = 0, capital: float = 300_000.0) -> None:
     p2330_txt = f'{b["p2330"]:,.0f}' if b.get("p2330") is not None else '--'
     tsm_html = f'2330 <b style="color:{tsm_col};">{p2330_txt}({b.get("tsm_state", "平")})</b>'
 
+    from strategy_b import evaluate_b_holding, load_b_position, save_b_position
+
+    if "b_position" not in st.session_state:
+        st.session_state["b_position"] = load_b_position()
+    pos = st.session_state["b_position"]
+    hold_info = evaluate_b_holding(pos, b)
+
+    hold_html = ""
+    if hold_info.get("has_pos"):
+        pnl_v = hold_info["pnl"]
+        pnl_p = hold_info["pnl_pct"]
+        pnl_col = "#fb7185" if pnl_v > 0 else ("#34d399" if pnl_v < 0 else "#e2e8f0")
+        tone_map = {
+            "danger": ("rgba(239,68,68,0.18)", "rgba(248,113,113,0.6)", "#fca5a5"),
+            "profit": ("rgba(16,185,129,0.18)", "rgba(52,211,153,0.6)", "#6ee7b7"),
+            "warn": ("rgba(245,158,11,0.16)", "rgba(251,191,36,0.5)", "#fde68a"),
+            "hold": ("rgba(30,41,59,0.65)", "rgba(148,163,184,0.35)", "#e2e8f0"),
+            "neutral": ("rgba(30,41,59,0.5)", "rgba(148,163,184,0.3)", "#cbd5e1"),
+        }
+        h_bg, h_bd, h_fg = tone_map.get(hold_info["tone"], tone_map["hold"])
+        hold_html = (
+            f'<div style="margin-top:4px;padding:7px 10px;border-radius:8px;background:{h_bg};border:1px solid {h_bd};'
+            'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">'
+            f'<span style="color:{h_fg};font-weight:800;">{hold_info["advice"]}</span>'
+            f'<span style="color:#cbd5e1;">庫存 <b style="color:#f8fafc;">{hold_info["sym"]} {hold_info["lots"]}張 @ {hold_info["avg"]:.2f}</b>'
+            f' ｜ 損益 <b style="color:{pnl_col};">{pnl_v:+,d} 元 ({pnl_p:+.2f}%)</b></span>'
+            '</div>'
+        )
+
     card_html = (
-        '<div class="tabular" style="margin:0 0 12px 0;padding:11px 16px;background:#0b1220;'
+        '<div class="tabular" style="margin:0 0 6px 0;padding:11px 16px;background:#0b1220;'
         f'border:1px solid {bd};border-radius:12px;display:flex;flex-direction:column;gap:7px;">'
         '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">'
@@ -1259,9 +1288,46 @@ def _render_strategy_b_card(tgt_a: int = 0, capital: float = 300_000.0) -> None:
         f'<span style="color:#94a3b8;">VWAP: 00685L <b style="color:#f8fafc;">{v685}</b> · 00632R <b style="color:#f8fafc;">{v632}</b></span>'
         '</div>'
         '</div>'
+        f'{hold_html}'
         '</div>'
     )
     st.markdown(card_html, unsafe_allow_html=True)
+
+    pos_title = (
+        f'💼 我的 B 系統倉位：{pos["symbol"]} {pos["lots"]} 張 @ {pos["avg_price"]:.2f}'
+        if pos.get("lots", 0) > 0
+        else '💼 我的 B 系統倉位：目前空手（100% 現金）'
+    )
+    with st.expander(pos_title, expanded=False):
+        q1, q2 = st.columns(2)
+        with q1:
+            can_quick = tgt_b != 0 and int(b.get("lots") or 0) > 0
+            if st.button("⚡ 依目前 B 建議建倉", key="btn_b_quick_buy", disabled=not can_quick, use_container_width=True):
+                q_sym = "00685L" if tgt_b > 0 else "00632R"
+                q_px = b.get("p685") if tgt_b > 0 else b.get("p632")
+                if q_px:
+                    st.session_state["b_position"] = save_b_position(
+                        q_sym, int(b["lots"]), float(q_px), float(b.get("stop_price") or 0.0), float(b.get("target_price") or 0.0)
+                    )
+                    st.rerun()
+        with q2:
+            if st.button("🧹 全部平倉（歸零空手）", key="btn_b_clear_pos", use_container_width=True):
+                st.session_state["b_position"] = save_b_position("", 0, 0.0, 0.0, 0.0)
+                st.rerun()
+
+        c1, c2, c3, c4, c5 = st.columns([1.2, 1, 1.1, 1.1, 1.1])
+        sym_opts = ["空手", "00685L", "00632R"]
+        cur_sym_idx = sym_opts.index(pos["symbol"]) if pos.get("symbol") in sym_opts else 0
+        in_sym = c1.selectbox("標的", sym_opts, index=cur_sym_idx, key="b_pos_sym")
+        in_lots = c2.number_input("張數", min_value=0, max_value=200, value=int(pos.get("lots") or 0), step=1, key="b_pos_lots")
+        in_avg = c3.number_input("均價", min_value=0.0, max_value=100.0, value=float(pos.get("avg_price") or 0.0), step=0.01, format="%.2f", key="b_pos_avg")
+        in_stop = c4.number_input("停損價", min_value=0.0, max_value=100.0, value=float(pos.get("stop_price") or 0.0), step=0.01, format="%.2f", key="b_pos_stop")
+        in_tgt = c5.number_input("目標價", min_value=0.0, max_value=100.0, value=float(pos.get("target_price") or 0.0), step=0.01, format="%.2f", key="b_pos_tgt")
+
+        if st.button("💾 儲存我的倉位", key="btn_b_save_pos", use_container_width=True):
+            save_sym = "" if in_sym == "空手" else in_sym
+            st.session_state["b_position"] = save_b_position(save_sym, int(in_lots), float(in_avg), float(in_stop), float(in_tgt))
+            st.rerun()
 
 
 def _render_matrix_component(timeframes: list) -> None:

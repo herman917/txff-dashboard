@@ -7,8 +7,10 @@ r"""
 4. 盈虧比 1:2 硬控（結構停損 + 目標停利價）＋ 週五 13:00 後降倉保護。
 """
 
+import json
 import warnings
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 warnings.filterwarnings('ignore')
@@ -17,11 +19,116 @@ import httpx
 import yfinance as yf
 
 TAIPEI_TZ = ZoneInfo('Asia/Taipei')
+POSITION_FILE = Path(__file__).resolve().parent / '.b_position.json'
 TWSE_URL = (
     'https://mis.twse.com.tw/stock/api/getStockInfo.jsp'
     '?ex_ch=tse_00685L.tw|tse_00632R.tw|tse_2330.tw|tse_t00.tw&json=1&delay=0'
 )
 FEE_BUY = 0.001425 * 0.3
+
+
+def default_b_position() -> dict:
+    return {
+        'symbol': '',
+        'lots': 0,
+        'avg_price': 0.0,
+        'stop_price': 0.0,
+        'target_price': 0.0,
+        'updated_at': '',
+    }
+
+
+def load_b_position() -> dict:
+    if not POSITION_FILE.exists():
+        return default_b_position()
+    try:
+        data = json.loads(POSITION_FILE.read_text(encoding='utf-8'))
+        base = default_b_position()
+        base.update({k: data[k] for k in base if k in data})
+        base['lots'] = int(base.get('lots') or 0)
+        base['avg_price'] = float(base.get('avg_price') or 0.0)
+        base['stop_price'] = float(base.get('stop_price') or 0.0)
+        base['target_price'] = float(base.get('target_price') or 0.0)
+        if base['lots'] <= 0 or base['symbol'] not in ('00685L', '00632R'):
+            return default_b_position()
+        return base
+    except Exception:
+        return default_b_position()
+
+
+def save_b_position(symbol: str, lots: int, avg_price: float, stop_price: float = 0.0, target_price: float = 0.0) -> dict:
+    if lots <= 0 or symbol not in ('00685L', '00632R') or avg_price <= 0:
+        pos = default_b_position()
+    else:
+        pos = {
+            'symbol': symbol,
+            'lots': int(lots),
+            'avg_price': round(float(avg_price), 2),
+            'stop_price': round(float(stop_price or 0.0), 2),
+            'target_price': round(float(target_price or 0.0), 2),
+            'updated_at': datetime.now(TAIPEI_TZ).strftime('%m/%d %H:%M'),
+        }
+    try:
+        POSITION_FILE.write_text(json.dumps(pos, ensure_ascii=False, indent=2), encoding='utf-8')
+    except Exception:
+        pass
+    return pos
+
+
+def evaluate_b_holding(pos: dict, b_snap: dict) -> dict:
+    """依目前實際持倉與即時報價，計算未實現損益與立即出場/續抱指令"""
+    if not pos or int(pos.get('lots') or 0) <= 0 or pos.get('symbol') not in ('00685L', '00632R'):
+        return {'has_pos': False}
+
+    sym = pos['symbol']
+    lots = int(pos['lots'])
+    avg = float(pos['avg_price'])
+    stop = float(pos.get('stop_price') or 0.0)
+    target = float(pos.get('target_price') or 0.0)
+
+    cur_px = b_snap.get('p685') if sym == '00685L' else b_snap.get('p632')
+    vwap_px = b_snap.get('vwap_685') if sym == '00685L' else b_snap.get('vwap_632')
+    tgt_b = int(b_snap.get('tgt') or 0)
+
+    if cur_px is None or cur_px <= 0:
+        return {'has_pos': True, 'sym': sym, 'lots': lots, 'avg': avg, 'cur': None, 'pnl': 0, 'pnl_pct': 0.0, 'tone': 'neutral', 'advice': '等待即時報價...'}
+
+    pnl = round((cur_px - avg) * lots * 1000)
+    pnl_pct = round((cur_px - avg) / avg * 100.0, 2) if avg > 0 else 0.0
+
+    # 判定出場優先順序：1. 觸停損 -> 2. 觸停利 -> 3. 訊號反轉 -> 4. 破 VWAP 警戒 -> 5. 續抱
+    if stop > 0 and cur_px <= stop:
+        tone = 'danger'
+        advice = f'🚨 觸及停損價 {stop:.2f}（現價 {cur_px:.2f}）→ 立刻市價平倉 {lots} 張！'
+    elif target > 0 and cur_px >= target:
+        tone = 'profit'
+        half = max(1, lots // 2)
+        advice = f'💰 達標停利 {target:.2f}（現價 {cur_px:.2f}）→ 建議全出或先出 {half} 張、剩餘守成本 {avg:.2f}'
+    elif (sym == '00685L' and tgt_b < 0) or (sym == '00632R' and tgt_b > 0):
+        tone = 'danger'
+        advice = f'⚠️ B 系統已翻向 → 建議平倉 {sym} {lots} 張收回現金'
+    elif vwap_px and cur_px < vwap_px:
+        tone = 'warn'
+        advice = f'⚠️ 現價 {cur_px:.2f} 跌破 VWAP ({vwap_px:.2f}) → 緊盯停損 {stop:.2f}，破了立刻砍'
+    else:
+        tone = 'hold'
+        stop_s = f'守 {stop:.2f}' if stop > 0 else '未設停損'
+        tgt_s = f'目標 {target:.2f}' if target > 0 else '未設目標'
+        advice = f'✅ 續抱 {sym} {lots} 張（{stop_s} ｜ {tgt_s}）'
+
+    return {
+        'has_pos': True,
+        'sym': sym,
+        'lots': lots,
+        'avg': avg,
+        'cur': cur_px,
+        'stop': stop,
+        'target': target,
+        'pnl': pnl,
+        'pnl_pct': pnl_pct,
+        'tone': tone,
+        'advice': advice,
+    }
 
 
 def _fetch_live_quotes():

@@ -6,3 +6,4 @@ venv/
 .DS_Store
 
 .b_position.json
+.ma20_sop_position.json

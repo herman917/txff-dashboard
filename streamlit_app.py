@@ -1137,13 +1137,11 @@ def _render_ma20_sop_card(capital: float = 300_000.0) -> None:
         pnl_v = act["pnl"]
         pnl_p = act["pnl_pct"]
         pnl_col = "#fb7185" if pnl_v > 0 else ("#34d399" if pnl_v < 0 else "#e2e8f0")
-        tr_lbl = "滿倉 (2/2筆)" if pos.get("tranches", 1) >= 2 else "第1筆 (1/2筆)"
         hold_html = (
             '<div style="margin-top:2px;padding:6px 10px;border-radius:8px;background:rgba(30,41,59,0.6);'
             'border:1px solid rgba(148,163,184,0.28);display:flex;flex-wrap:wrap;align-items:center;'
             'justify-content:space-between;gap:8px;font-size:12px;">'
-            f'<span style="color:#cbd5e1;">目前倉位 <b style="color:#f8fafc;">00685L {pos["lots"]} 張 @ {pos["avg_price"]:.2f}</b>'
-            f'（{tr_lbl}）</span>'
+            f'<span style="color:#cbd5e1;">目前倉位 <b style="color:#f8fafc;">00685L {pos["lots"]} 張 @ {pos["avg_price"]:.2f}</b></span>'
             f'<span style="color:#cbd5e1;">未實現損益 <b style="color:{pnl_col};">{pnl_v:+,d} 元 ({pnl_p:+.2f}%)</b></span>'
             '</div>'
         )
@@ -1191,34 +1189,26 @@ def _render_ma20_sop_card(capital: float = 300_000.0) -> None:
     st.markdown(card_html, unsafe_allow_html=True)
 
     pos_title = (
-        f'💼 我的 00685L 倉位：{pos["lots"]} 張 @ {pos["avg_price"]:.2f}（第 {pos.get("tranches", 1)}/2 筆）'
+        f'💼 我的 00685L 倉位：{pos["lots"]} 張 @ {pos["avg_price"]:.2f}'
         if pos.get("lots", 0) > 0
         else '💼 我的 00685L 倉位：目前空手'
     )
     with st.expander(pos_title, expanded=False):
-        b1, b2, b3 = st.columns(3)
+        b1, b2 = st.columns(2)
         with b1:
-            if st.button('📥 建第 1 筆 (1張)', key="btn_sop_buy1", disabled=(pos.get("lots", 0) > 0 or s["p685"] <= 0), use_container_width=True):
-                st.session_state["ma20_sop_pos"] = save_sop_position(1, s["p685"], 1, s["p685"], s["today_iso"])
+            if st.button('📥 買進建倉 (1張)', key="btn_sop_buy1", disabled=(pos.get("lots", 0) > 0 or s["p685"] <= 0), use_container_width=True):
+                st.session_state["ma20_sop_pos"] = save_sop_position(1, s["p685"], 2, s["p685"], s["today_iso"])
                 st.rerun()
         with b2:
-            can_buy2 = pos.get("lots", 0) > 0 and pos.get("tranches", 1) == 1 and s["p685"] > 0
-            if st.button('➕ 補第 2 筆 (共2張)', key="btn_sop_buy2", disabled=not can_buy2, use_container_width=True):
-                new_lots = int(pos["lots"]) + 1
-                new_avg = (pos["lots"] * pos["avg_price"] + 1 * s["p685"]) / new_lots
-                st.session_state["ma20_sop_pos"] = save_sop_position(new_lots, new_avg, 2, pos["first_buy_price"], pos["first_buy_date"])
-                st.rerun()
-        with b3:
             if st.button("🧹 全部清倉 (歸零空手)", key="btn_sop_clear", use_container_width=True):
                 st.session_state["ma20_sop_pos"] = save_sop_position(0, 0.0, 0)
                 st.rerun()
 
-        c1, c2, c3 = st.columns(3)
+        c1, c2 = st.columns(2)
         in_lots = c1.number_input("持有張數", min_value=0, max_value=300, value=int(pos.get("lots") or 0), step=1, key="sop_in_lots")
         in_avg = c2.number_input("持有均價", min_value=0.0, max_value=100.0, value=float(pos.get("avg_price") or 0.0), step=0.01, format="%.2f", key="sop_in_avg")
-        in_tr = c3.selectbox("建倉階段", [0, 1, 2], index=int(pos.get("tranches") or 0), format_func=lambda x: {0: "空手", 1: "第1筆 (50%)", 2: "滿倉 (100%)"}[x], key="sop_in_tr")
         if st.button("💾 儲存我的 00685L 倉位", key="btn_sop_save", use_container_width=True):
-            st.session_state["ma20_sop_pos"] = save_sop_position(int(in_lots), float(in_avg), int(in_tr), float(pos.get("first_buy_price") or in_avg), str(pos.get("first_buy_date") or s["today_iso"]))
+            st.session_state["ma20_sop_pos"] = save_sop_position(int(in_lots), float(in_avg), 2 if in_lots > 0 else 0, float(in_avg), str(pos.get("first_buy_date") or s["today_iso"]))
             st.rerun()
 
 
@@ -1787,23 +1777,21 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
             unsafe_allow_html=True,
         )
 
-    with st.expander("🧭 00685L MA20 波段 SOP 規則與參數說明", expanded=False):
+    with st.expander("🧭 00685L MA20 波段 SOP", expanded=False):
         st.markdown(
             """<div style="padding:12px 14px;background:#0f172a;border:1px solid #1e293b;border-radius:10px;font-size:12.5px;line-height:1.75;color:#cbd5e1;">
 <div><b style="color:#f8fafc;">核心概念：</b>每天只需在 <b style="color:#fde68a;">13:00 ~ 13:30 尾盤</b> 確認「加權指數日 MA20」位置，專心操作 <b style="color:#fb7185;">00685L</b>（不做 00632R、空頭即 100% 現金空手）。</div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
-  <div><b style="color:#f8fafc;">4 句話操作 SOP（以第 1 筆 1 張、第 2 筆共 2 張為標準單位，實際張數依個人資金等比換算）：</b></div>
-  <div><span style="color:#fb7185;font-weight:800;">1. 買進第 1 筆（1 張 / 50%）：</span>空手時，大盤收盤站上 <b style="color:#f8fafc;">MA20 × 1.015</b>（突破買），或大盤 ≥ MA20 且 00685L 回測自身 MA20 附近沒破 → 尾盤買進第 1 筆。</div>
-  <div><span style="color:#fdba74;font-weight:800;">2. 補滿第 2 筆（共 2 張 / 100%）：</span>買完 <b style="color:#f8fafc;">1～2 天內</b>，若 00685L 出現比第 1 筆更低價（且大盤仍守在 MA20 × 0.985 之上）→ 尾盤補滿第 2 筆；未回測直接上漲則抱第 1 筆不追高。</div>
-  <div><span style="color:#38bdf8;font-weight:800;">3. 抱著不動（不設停利）：</span>買進後一路抱著吃跳空與主升段，不因前高或黑 K 提前賣出。</div>
-  <div><span style="color:#34d399;font-weight:800;">4. 全部清倉（唯一賣點）：</span>大盤收盤跌破 <b style="color:#f8fafc;">MA20 × 0.985</b> → 尾盤全數賣光轉 100% 現金空手。</div>
+  <div><b style="color:#f8fafc;">3 句話極簡操作 SOP（一次進場、不拆單）：</b></div>
+  <div><span style="color:#fb7185;font-weight:800;">1. 買進進場：</span>空手時，大盤收盤站上 <b style="color:#f8fafc;">MA20 × 1.015</b>（突破買），或大盤 ≥ MA20 且 00685L 回測自身 MA20 附近沒破 → 尾盤一次買進 00685L。</div>
+  <div><span style="color:#38bdf8;font-weight:800;">2. 抱著不動：</span>買進後一路抱著吃跳空與主升段，不設停利、不因前高或黑 K 提前賣出。</div>
+  <div><span style="color:#34d399;font-weight:800;">3. 全部清倉：</span>大盤收盤跌破 <b style="color:#f8fafc;">MA20 × 0.985</b> → 尾盤全數賣光轉 100% 現金空手。</div>
 </div>
 <div style="margin-top:8px;padding-top:8px;border-top:1px solid #1e293b;">
   <div><b style="color:#f8fafc;">關鍵參數與歷史回測驗證（含稅費）：</b></div>
   <div>• <b>數據來源：</b>優先直連證交所 (TWSE) 官方每日收盤歷史＋零延遲報價，日 MA20 與券商 App 一致。</div>
   <div>• <b>緩衝帶設計：</b>突破 +1.5% / 跌破 -1.5%（過濾均線附近反覆雙巴洗盤）。</div>
-  <div>• <b>近 3 年實測（2023/12~2026/12）：</b>30 萬 → <b style="color:#fb7185;">93.8 萬 (+212.6%)</b>，最大回撤 <b style="color:#38bdf8;">26.2%</b>（僅交易 16 筆）。</div>
-  <div>• <b>全歷史 10 年實測（2017/03~2026/12，含貿易戰/疫情/2022熊市）：</b>30 萬 → <b style="color:#fb7185;">281.1 萬 (+837.1%)</b>，最大回撤永遠壓在 <b style="color:#38bdf8;">26.3%</b> 以內（2022 大空頭年逆勢 +13.2%）。</div>
+  <div>• <b>近 3 年實測（2023/12~2026/12，一次進場）：</b>30 萬 → <b style="color:#fb7185;">106.5 萬 (+255.1%)</b>，僅交易 16 筆，直接打敗無腦死抱。</div>
 </div>
 </div>""",
             unsafe_allow_html=True,

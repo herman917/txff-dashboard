@@ -298,22 +298,20 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
         if snap.get('breakout_buy'):
             return {
                 'code': 'buy_1',
-                'badge': '🔴 突破買進 (第1筆)',
+                'badge': '🔴 突破買進',
                 'tone': 'bull',
-                'action': f'大盤已站上突破線 {buy_line:,.0f} → 尾盤買進 00685L 第 1 筆（1 單位，現價 {p685:.2f}）',
+                'action': f'大盤已站上突破線 {buy_line:,.0f} → 尾盤買進 00685L（現價 {p685:.2f}）',
                 'pnl': 0,
                 'pnl_pct': 0.0,
-                'suggest_add_lots': 1,
             }
         if snap.get('pullback_buy'):
             return {
                 'code': 'buy_1',
-                'badge': '🟠 回測買進 (第1筆)',
+                'badge': '🟠 回測買進',
                 'tone': 'warn',
-                'action': f'00685L 回測日 MA20 ({snap["ma20_685"]:.2f}) 有守 → 尾盤買進第 1 筆（1 單位，現價 {p685:.2f}）',
+                'action': f'00685L 回測日 MA20 ({snap["ma20_685"]:.2f}) 有守 → 尾盤買進 00685L（現價 {p685:.2f}）',
                 'pnl': 0,
                 'pnl_pct': 0.0,
-                'suggest_add_lots': 1,
             }
         return {
             'code': 'cash',
@@ -325,7 +323,6 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
             ),
             'pnl': 0,
             'pnl_pct': 0.0,
-            'suggest_add_lots': 0,
         }
 
     # 已持倉狀態
@@ -337,18 +334,6 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
             'action': f'🚨 大盤跌破清倉線 {sell_line:,.0f} → 尾盤全部賣出 00685L {lots} 張轉空手！',
             'pnl': pnl,
             'pnl_pct': pnl_pct,
-            'suggest_add_lots': 0,
-        }
-
-    if tranches == 1 and 1 <= days_since <= 4 and p685 > 0 and p685 < first_px:
-        return {
-            'code': 'buy_2',
-            'badge': '🟠 補第2筆 (低點加碼)',
-            'tone': 'warn',
-            'action': f'00685L 現價 {p685:.2f} 低於第 1 筆 {first_px:.2f} 且大盤守線 → 尾盤補第 2 筆（+1 單位）',
-            'pnl': pnl,
-            'pnl_pct': pnl_pct,
-            'suggest_add_lots': 1,
         }
 
     return {
@@ -361,5 +346,4 @@ def evaluate_ma20_sop_action(snap: dict, pos: dict) -> dict:
         ),
         'pnl': pnl,
         'pnl_pct': pnl_pct,
-        'suggest_add_lots': 0,
     }

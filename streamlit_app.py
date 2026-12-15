@@ -421,8 +421,88 @@ def _simulate_3m_lots_backtest(
     }
 
 
+def _simulate_3m_00685l_sop_backtest(
+    cutoff_date: str,
+    prev_cutoff_ts: int,
+    tz_tw,
+) -> Dict[str, object]:
+    """模擬近 3 個月 00685L MA20 波段 SOP 報酬率 %（含 ±1.5% 緩衝與 00685L 回測日 MA20）"""
+    from datetime import datetime
+    import yfinance as yf
+    from ma20_sop import BUY_BUFFER, PULLBACK_TOL, SELL_BUFFER
+
+    try:
+        df_tw = yf.Ticker("^TWII").history(period="1y", interval="1d", auto_adjust=False)
+        df_etf = yf.Ticker("00685L.TW").history(period="1y", interval="1d", auto_adjust=False)
+        if df_tw is None or df_tw.empty or df_etf is None or df_etf.empty:
+            return {"trades": 0, "wins": 0, "win_rate": 0.0, "points": 0.0, "unit": "%", "open_dir": "", "open_pts": 0.0, "delta_trades": 0, "delta_points": 0.0}
+        df_tw = df_tw.dropna(subset=["Close"])
+        df_etf = df_etf.dropna(subset=["Close"])
+        tw_map = {idx.strftime("%Y-%m-%d"): float(r["Close"]) for idx, r in df_tw.iterrows()}
+        etf_map = {idx.strftime("%Y-%m-%d"): (float(r["Close"]), float(r["Low"])) for idx, r in df_etf.iterrows()}
+        dates = sorted(set(tw_map.keys()) & set(etf_map.keys()))
+    except Exception:
+        return {"trades": 0, "wins": 0, "win_rate": 0.0, "points": 0.0, "unit": "%", "open_dir": "", "open_pts": 0.0, "delta_trades": 0, "delta_points": 0.0}
+
+    prev_cutoff_date = datetime.fromtimestamp(prev_cutoff_ts, tz_tw).strftime("%Y-%m-%d")
+    prev_cutoff_hhmm = int(datetime.fromtimestamp(prev_cutoff_ts, tz_tw).strftime("%H%M"))
+
+    def _run_until(max_date: str, inclusive: bool = True) -> Dict[str, object]:
+        holding = False
+        entry_px = 0.0
+        pnls = []
+        equity = 1.0
+        last_close = 0.0
+        for i in range(19, len(dates)):
+            d = dates[i]
+            if d < cutoff_date:
+                continue
+            if (d > max_date) or (not inclusive and d == max_date):
+                break
+            ma_tw = sum(tw_map[dates[j]] for j in range(i - 19, i + 1)) / 20.0
+            ma_etf = sum(etf_map[dates[j]][0] for j in range(i - 19, i + 1)) / 20.0
+            tw_c = tw_map[d]
+            etf_c, etf_l = etf_map[d]
+            last_close = etf_c
+
+            breakout_buy = tw_c >= ma_tw * BUY_BUFFER
+            pullback_buy = (tw_c >= ma_tw) and (etf_l <= ma_etf * PULLBACK_TOL) and (etf_c >= ma_etf * SELL_BUFFER)
+            breakdown_sell = tw_c < ma_tw * SELL_BUFFER
+
+            if not holding and (breakout_buy or pullback_buy):
+                holding = True
+                entry_px = etf_c
+            elif holding and breakdown_sell:
+                ret = (etf_c - entry_px) / entry_px
+                pnls.append(ret * 100.0)
+                equity *= (1.0 + ret)
+                holding = False
+                entry_px = 0.0
+
+        trades = len(pnls)
+        wins = sum(1 for p in pnls if p > 0)
+        win_rate = round((wins / trades) * 100.0, 1) if trades > 0 else 0.0
+        total_pct = round((equity - 1.0) * 100.0, 1)
+        open_pct = round((last_close / entry_px - 1.0) * 100.0, 1) if (holding and entry_px > 0 and last_close > 0) else 0.0
+        return {
+            "trades": trades,
+            "wins": wins,
+            "win_rate": win_rate,
+            "points": total_pct,
+            "unit": "%",
+            "open_dir": "續抱統計中" if holding else "",
+            "open_pts": open_pct,
+        }
+
+    cur_res = _run_until("9999-12-31", inclusive=True)
+    prev_res = _run_until(prev_cutoff_date, inclusive=(prev_cutoff_hhmm >= 1330))
+    cur_res["delta_trades"] = cur_res["trades"] - prev_res["trades"]
+    cur_res["delta_points"] = round(cur_res["points"] - prev_res["points"], 1)
+    return cur_res
+
+
 @st.cache_data(show_spinner=False)
-def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, object]:
+def compute_3m_backtest_summary(anchor_key: str, _v: int = 8) -> Dict[str, object]:
     """計算近 3 個月（最多 60 交易日 / ~90 日曆天）台指期 (TXFF) 波段與短線回測數據，週一至五 06:50 / 13:50 更新"""
     import time
     from datetime import datetime, timedelta, timezone
@@ -551,6 +631,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, objec
     short_res["delta_points"] = round(short_res["points"] - prev_short["points"], 1)
     ma20_res["delta_trades"] = ma20_res["trades"] - prev_ma20["trades"]
     ma20_res["delta_points"] = round(ma20_res["points"] - prev_ma20["points"], 1)
+    sop_685l_res = _simulate_3m_00685l_sop_backtest(start_date, prev_end_ts, tz_tw)
 
     return {
         "ok": True,
@@ -560,6 +641,7 @@ def compute_3m_backtest_summary(anchor_key: str, _v: int = 7) -> Dict[str, objec
         "swing": swing_res,
         "short": short_res,
         "ma20_30m": ma20_res,
+        "sop_685l": sop_685l_res,
     }
 
 
@@ -1798,13 +1880,13 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
         )
 
     with st.expander("📊 近 3 個月回測數據（週一至五 06:50 / 13:50 更新）", expanded=False):
-        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=7)
+        bt = compute_3m_backtest_summary(_get_1400_anchor_key(), _v=8)
         if not bt.get("ok"):
             st.warning(f"回測資料載入失敗：{bt.get('error', '未知錯誤')}")
         else:
-            def _fmt_pts(val: float) -> str:
+            def _fmt_pts(val: float, unit: str = "點") -> str:
                 sign = "+" if val > 0 else ""
-                return f"{sign}{val:,.1f} 點"
+                return f"{sign}{val:,.1f}%" if unit == "%" else f"{sign}{val:,.1f} {unit}"
 
             def _pts_color(val: float) -> str:
                 return "#fb7185" if val > 0 else ("#34d399" if val < 0 else "#e2e8f0")
@@ -1816,15 +1898,17 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                     return f"({val})"
                 return "(±0)"
 
-            def _fmt_delta_pts(val: float) -> str:
+            def _fmt_delta_pts(val: float, unit: str = "點") -> str:
+                sfx = "%" if unit == "%" else ""
                 if val > 0:
-                    return f"(+{val:,.1f})"
+                    return f"(+{val:,.1f}{sfx})"
                 if val < 0:
-                    return f"({val:,.1f})"
-                return "(±0.0)"
+                    return f"({val:,.1f}{sfx})"
+                return f"(±0.0{sfx})"
 
             def _row_html(label: str, sub: str, r: dict) -> str:
                 pts = float(r["points"])
+                unit = str(r.get("unit", "點"))
                 dt = int(r.get("delta_trades", 0))
                 dp = float(r.get("delta_points", 0.0))
                 open_note = ""
@@ -1832,7 +1916,7 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                     o_pts = float(r.get("open_pts", 0.0))
                     open_note = (
                         f'<div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">'
-                        f'進行中{r["open_dir"]}：<span style="color:{_pts_color(o_pts)};font-weight:700;">{_fmt_pts(o_pts)}</span></div>'
+                        f'進行中{r["open_dir"]}：<span style="color:{_pts_color(o_pts)};font-weight:700;">{_fmt_pts(o_pts, unit)}</span></div>'
                     )
                 return (
                     '<tr>'
@@ -1844,8 +1928,8 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                     f'<div style="font-size:11.5px;color:#facc15;font-weight:700;">{_fmt_delta_int(dt)}</div></td>'
                     f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:center;font-weight:800;color:#38bdf8;" class="tabular">{r["win_rate"]:.1f}%</td>'
                     f'<td style="padding:10px 12px;border-bottom:1px solid #1e293b;text-align:right;font-weight:800;color:{_pts_color(pts)};" class="tabular">'
-                    f'<div>{_fmt_pts(pts)}</div>'
-                    f'<div style="font-size:11.5px;color:#facc15;font-weight:700;">{_fmt_delta_pts(dp)}</div></td>'
+                    f'<div>{_fmt_pts(pts, unit)}</div>'
+                    f'<div style="font-size:11.5px;color:#facc15;font-weight:700;">{_fmt_delta_pts(dp, unit)}</div></td>'
                     '</tr>'
                 )
 
@@ -1856,19 +1940,21 @@ def render_live_board(target: str, stock_code: str, force: bool) -> None:
                 '<div>雙陽 / 雙陰（同向且符 20T 均線）：標準化權重 2 單位</div>'
                 '<div>轉陽 / 轉陰（陰動／陽動或未符 20T 均線）：標準化權重 1 單位</div>'
                 '<div>20T 濾網 + 30K（30K 在陽且 ≥ 20T／在陰且 ≤ 20T）：標準化權重 1 單位</div>'
+                '<div>00685L MA20 SOP（大盤 ±1.5% 緩衝進出、現貨做多）：顯示區間報酬率 %</div>'
                 '<div style="margin-top:4px;color:#fbbf24;font-weight:800;">※ 工具僅呈現使用者設定之技術條件與歷史 K 線統計數據，不構成任何買賣指示或投資建議。</div>'
                 '</div>'
-                f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
+                f'<div style="font-size:12px;color:#94a3b8;margin-bottom:8px;">回測標的：台指期 (TXFF) ／ 00685L ｜ 統計區間：{bt["period_label"]} ｜ 更新基準：{bt["anchor_key"]}</div>'
                 '<table style="width:100%;border-collapse:collapse;font-size:13.5px;">'
                 '<thead><tr style="color:#94a3b8;font-size:12px;border-bottom:1px solid #334155;">'
                 '<th style="padding:6px 12px;text-align:left;">策略</th>'
                 '<th style="padding:6px 12px;text-align:center;">筆數</th>'
                 '<th style="padding:6px 12px;text-align:center;">勝率</th>'
-                '<th style="padding:6px 12px;text-align:right;">報酬點數</th>'
+                '<th style="padding:6px 12px;text-align:right;">報酬點數 / 率</th>'
                 '</tr></thead><tbody>'
                 + _row_html("波段統計", "週線濾網 ＋ 日線條件", bt["swing"])
                 + _row_html("短線統計", "日線濾網 ＋ 30分條件", bt["short"])
                 + _row_html("20T 濾網 + 30K", "30分 20T 均線濾網 ＋ 30分條件", bt["ma20_30m"])
+                + _row_html("00685L MA20 SOP", "大盤日 MA20 ±1.5% ＋ 00685L 回測", bt["sop_685l"])
                 + '</tbody></table>'
                 '<div style="font-size:11.5px;color:#64748b;margin-top:8px;">※ 僅統計已結束區間之模型點數（未計交易摩擦成本）；進行中訊號另列參考。</div>'
                 '</div>'

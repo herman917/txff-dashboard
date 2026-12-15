@@ -1900,11 +1900,32 @@ def _get_online_count(ttl_sec: int = 120) -> int:
     return max(1, len(sessions))
 
 
+def _get_visit_count(work_url: str, work_name: str) -> str:
+    if '_visit_count_text' in st.session_state:
+        return st.session_state['_visit_count_text']
+    import json
+    import urllib.parse
+    import urllib.request
+    gas_endpoint = 'https://script.google.com/macros/s/AKfycbyHs9OjJ9xWq92qXpXhTWwlvGhbi77CUK9EoCWVsPdKxpbwBpyZ8p4Sg4VeD1er_LGE/exec'
+    qs = urllib.parse.urlencode({'action': 'visit', 'url': work_url, 'name': work_name})
+    text = '--'
+    try:
+        with urllib.request.urlopen(f'{gas_endpoint}?{qs}', timeout=4) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+            if data.get('ok') and data.get('count') is not None:
+                text = f"{int(data['count']):,}"
+    except Exception:
+        pass
+    st.session_state['_visit_count_text'] = text
+    return text
+
+
 online_total = 1027 + _get_online_count()
+visit_total = _get_visit_count('https://txff-dashboard.streamlit.app/', '台股陰陽波段預測')
 st.markdown(
     '<div style="text-align:center;margin-top:24px;padding-top:12px;border-top:1px solid #1e293b;font-size:12px;line-height:1.8;">'
     '<div>👋 <a href="https://herman917.github.io/herman-home/" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;">https://herman917.github.io/herman-home/</a></div>'
-    f'<div style="color:#94a3b8;">在線人數: {online_total}</div>'
+    f'<div style="color:#94a3b8;">在線人數: {online_total} ｜ 瀏覽次數: {visit_total}</div>'
     '<div style="color:#64748b;font-size:11.5px;margin-top:4px;">© 2026 Herman｜台股陰陽波段觀測系統 · 本系統演算法、介面設計與內容受著作權及智慧財產權法保護，未經授權禁止重製、轉載或商業使用</div>'
     '<div style="color:#94a3b8;font-size:11px;margin-top:2px;">訂閱及使用條款：本工具僅呈現使用者設定之技術條件與 K 線歷史統計數據，不構成買賣指示或任何投資建議；所有交易決策、風險與盈虧均由使用者自行評估與負擔。</div>'
     '</div>',
